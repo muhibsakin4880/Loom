@@ -103,6 +103,80 @@ export const CTA_CHANNELS: CtaChannel[] = [
           },
         ],
       },
+      // Pre-seeded Permanent Story Drop #1: 4 frames (Photo + Text + Photo + Photo)
+      {
+        id: 'vibe-story-1',
+        kind: 'story',
+        mediaType: 'story',
+        author: {
+          handle: '@sadia.dhaka',
+          initials: 'SA',
+          avatarColor: '#10B981',
+          city: 'Dhaka',
+        },
+        timeAgo: '5m ago',
+        sparks: 1715,
+        views: 15600,
+        mediaUrl:
+          'https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=1080&q=80',
+        imageUrl:
+          'https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=1080&q=80',
+        backdropGradient: ['#161A22', '#0E1015', '#09090B'],
+        storyFrames: [
+          {
+            id: 'vibe-story-1-f1',
+            kind: 'photo',
+            mediaUrl:
+              'https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=1080&q=80',
+            text: '6:15 PM · Golden mist settling right after the rain stopped.',
+            durationMs: 5000,
+          },
+          {
+            id: 'vibe-story-1-f2',
+            kind: 'text',
+            text: 'Left my phone on silent for two hours and walked without headphones for the first time all month.',
+            durationMs: 5000,
+          },
+          {
+            id: 'vibe-story-1-f3',
+            kind: 'photo',
+            mediaUrl:
+              'https://images.unsplash.com/photo-1502082553048-f009c37129b9?auto=format&fit=crop&w=1080&q=80',
+            text: 'Streetlights flickering on under the wet canopy.',
+            durationMs: 5000,
+          },
+          {
+            id: 'vibe-story-1-f4',
+            kind: 'photo',
+            mediaUrl:
+              'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1080&q=80',
+            text: 'Warm plate on the table before opening Figma again.',
+            durationMs: 5000,
+          },
+        ],
+        comments: [
+          {
+            id: 'cm-story1-1',
+            authorHandle: '@maya.ux',
+            authorName: 'Maya Rahman',
+            authorAvatar:
+              'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=640&q=80',
+            text: 'That second frame hits — walking without audio resets the whole week.',
+            sparksCount: 19,
+            createdAt: '3m',
+          },
+          {
+            id: 'cm-story1-2',
+            authorHandle: '@rafiq.notes',
+            authorName: 'Rafiq Notes',
+            authorAvatar:
+              'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=640&q=80',
+            text: 'Four frames that feel like a whole evening.',
+            sparksCount: 11,
+            createdAt: '1m',
+          },
+        ],
+      },
       // Pre-seeded Drop #6 for @you: Reel in WHAT'S YOUR VIBE RIGHT NOW? (0:08 · ⚡ 510 · 3.2k views)
       {
         id: 'vibe-you-1',
@@ -321,6 +395,52 @@ export const CTA_CHANNELS: CtaChannel[] = [
         imageUrl:
           'https://images.unsplash.com/photo-1477959858617-67f85cf4f1df?auto=format&fit=crop&w=1080&q=80',
         backdropGradient: ['#1C171C', '#110F13', '#09090B'],
+      },
+      // Pre-seeded Permanent Story Drop #3: 4 frames starting with a Text cover slide
+      {
+        id: 'city-story-1',
+        kind: 'story',
+        mediaType: 'story',
+        author: {
+          handle: '@kabir.lens',
+          initials: 'KL',
+          avatarColor: '#8B5CF6',
+          city: 'Chattogram',
+        },
+        timeAgo: '9m ago',
+        sparks: 1295,
+        views: 11400,
+        backdropGradient: ['#10131C', '#0C0D12', '#09090B'],
+        storyFrames: [
+          {
+            id: 'city-story-1-f1',
+            kind: 'text',
+            text: 'Four frames from a 20-minute walk across the harbor before dusk.',
+            durationMs: 5000,
+          },
+          {
+            id: 'city-story-1-f2',
+            kind: 'photo',
+            mediaUrl:
+              'https://images.unsplash.com/photo-1449824913935-59a10b8d2000?auto=format&fit=crop&w=1080&q=80',
+            text: 'Downtown canyon catching the last amber light.',
+            durationMs: 5000,
+          },
+          {
+            id: 'city-story-1-f3',
+            kind: 'photo',
+            mediaUrl:
+              'https://images.unsplash.com/photo-1513635269975-59663e0ac1ad?auto=format&fit=crop&w=1080&q=80',
+            text: 'Bridges lighting up along the river bend.',
+            durationMs: 5000,
+          },
+          {
+            id: 'city-story-1-f4',
+            kind: 'text',
+            text: 'Every city has a 15-minute window where nobody looks hurried.',
+            durationMs: 5000,
+          },
+        ],
       },
       // Pre-seeded Drop #2 for @you: Reel in 10-SEC CITY VIEW (0:10 · ⚡ 628 · 4.8k views)
       {
@@ -633,6 +753,45 @@ export const CTA_CHANNELS: CtaChannel[] = [
             text: 'Warm desk lamp plus dark IDE is unbeatable after 10 PM.',
             sparksCount: 15,
             createdAt: '4m',
+          },
+        ],
+      },
+      // Pre-seeded Permanent Story Drop #2 for @you: 3 frames (Photo + Text + Photo)
+      {
+        id: 'ws-story-1',
+        kind: 'story',
+        mediaType: 'story',
+        author: YOU_AUTHOR,
+        timeAgo: '14m ago',
+        sparks: 642,
+        views: 4900,
+        mediaUrl:
+          'https://images.unsplash.com/photo-1497215728101-856f4ea42174?auto=format&fit=crop&w=1080&q=80',
+        imageUrl:
+          'https://images.unsplash.com/photo-1497215728101-856f4ea42174?auto=format&fit=crop&w=1080&q=80',
+        backdropGradient: ['#171920', '#0F1014', '#09090B'],
+        storyFrames: [
+          {
+            id: 'ws-story-1-f1',
+            kind: 'photo',
+            mediaUrl:
+              'https://images.unsplash.com/photo-1497215728101-856f4ea42174?auto=format&fit=crop&w=1080&q=80',
+            text: 'Morning setup before the standup chaos starts.',
+            durationMs: 5000,
+          },
+          {
+            id: 'ws-story-1-f2',
+            kind: 'text',
+            text: 'Rule for today: close 14 stale tabs and finish the one flow that actually ships.',
+            durationMs: 5000,
+          },
+          {
+            id: 'ws-story-1-f3',
+            kind: 'photo',
+            mediaUrl:
+              'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1080&q=80',
+            text: 'Quiet corner studio at 11 PM.',
+            durationMs: 5000,
           },
         ],
       },

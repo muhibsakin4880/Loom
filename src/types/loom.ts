@@ -4,9 +4,23 @@ export type AppTab = 'home' | 'discover' | 'create' | 'profile';
 
 export type FormatRule = 'Photo' | 'Reel' | 'Text Status' | 'Story Text' | 'Mixed';
 
-export type DropKind = 'photo' | 'video' | 'reel' | 'text_status' | 'story_text';
+export type DropKind =
+  | 'photo'
+  | 'video'
+  | 'reel'
+  | 'story'
+  | 'text_status'
+  | 'story_text';
 
-export type MediaPickerKind = 'photo' | 'video' | 'reel';
+export type MediaPickerKind = 'photo' | 'video' | 'reel' | 'story';
+
+export interface StoryFrame {
+  id: string;
+  kind: 'photo' | 'text';
+  mediaUrl?: string;
+  text?: string;
+  durationMs?: number;
+}
 
 export type CtaCategory = 'Trending' | 'Fun' | 'Lifestyle' | 'Opinion' | 'City';
 
@@ -71,8 +85,9 @@ export interface DropItem {
   text?: string;
   title?: string;
   caption?: string;
-  mediaType?: 'photo' | 'video' | 'reel' | null;
+  mediaType?: 'photo' | 'video' | 'reel' | 'story' | null;
   mediaUrl?: string;
+  storyFrames?: StoryFrame[];
   durationSec?: number;
   aspectRatio?: number;
   // Legacy / existing capture fields (kept backward-compatible)

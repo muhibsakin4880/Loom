@@ -38,6 +38,7 @@ import {
   PlayBadgeIcon,
   PlusIcon,
   ShareIcon,
+  StoryFramesIcon,
   UsersIcon,
 } from '../icons/LoomIcons';
 import {
@@ -63,13 +64,20 @@ import {
 import { triggerLightHaptic } from '../../utils/haptics';
 
 type SortMode = 'top' | 'newest';
-type FormatFilter = 'all' | 'photos' | 'videos' | 'reels' | 'text';
+type FormatFilter =
+  | 'all'
+  | 'photos'
+  | 'videos'
+  | 'reels'
+  | 'stories'
+  | 'text';
 
 const FORMAT_FILTER_OPTIONS: { id: FormatFilter; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'photos', label: 'Photos' },
   { id: 'videos', label: 'Videos' },
   { id: 'reels', label: 'Reels' },
+  { id: 'stories', label: 'Stories' },
   { id: 'text', label: 'Text' },
 ];
 
@@ -80,6 +88,7 @@ const FORMAT_FILTER_META: Record<
   photos: { label: 'Photo', picker: 'photo' },
   videos: { label: 'Video', picker: 'video' },
   reels: { label: 'Reel', picker: 'reel' },
+  stories: { label: 'Story', picker: 'story' },
   text: { label: 'Text', picker: null },
 };
 
@@ -155,6 +164,8 @@ const GridDropTile: React.FC<GridDropTileProps> = React.memo(
     const resolvedDrop = resolveDropContent(drop);
     const isReelTile = resolvedDrop.mediaType === 'reel';
     const isVideoTile = resolvedDrop.mediaType === 'video';
+    const isStoryTile =
+      resolvedDrop.mediaType === 'story' && resolvedDrop.storyFrames.length > 0;
     const isPhotoTile = resolvedDrop.mediaType === 'photo';
     const formattedDuration = formatDurationMMSS(resolvedDrop.durationSec);
 
@@ -182,6 +193,16 @@ const GridDropTile: React.FC<GridDropTileProps> = React.memo(
           <View style={styles.gridVideoTagPill} pointerEvents="none">
             <LandscapeVideoIcon size={10} color={COLORS.coralGlow} />
             <Text style={styles.gridVideoTagText}>VIDEO</Text>
+          </View>
+        )}
+
+        {/* Distinct top-right stacked-frames count pill on Story tiles */}
+        {isStoryTile && (
+          <View style={styles.gridStoryTagPill} pointerEvents="none">
+            <StoryFramesIcon size={10.5} color={COLORS.coralGlow} />
+            <Text style={styles.gridStoryTagText}>
+              {resolvedDrop.storyFrames.length}
+            </Text>
           </View>
         )}
 
@@ -373,7 +394,8 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
           if (formatFilter === 'photos') return res.mediaType === 'photo';
           if (formatFilter === 'videos') return res.mediaType === 'video';
           if (formatFilter === 'reels') return res.mediaType === 'reel';
-          return !res.mediaType || Boolean(res.bodyText);
+          if (formatFilter === 'stories') return res.mediaType === 'story';
+          return !res.mediaType || (res.mediaType !== 'story' && Boolean(res.bodyText));
         });
       }
 
@@ -1252,6 +1274,26 @@ const styles = StyleSheet.create({
     fontSize: 9,
     letterSpacing: 0.45,
     color: COLORS.white,
+  },
+  gridStoryTagPill: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(18, 18, 22, 0.84)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  gridStoryTagText: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    color: COLORS.white,
+    fontVariant: ['tabular-nums'],
   },
   reelDurationText: {
     fontFamily: FONTS.semiBold,

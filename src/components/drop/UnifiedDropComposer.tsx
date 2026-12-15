@@ -26,12 +26,14 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import * as ImagePicker from 'expo-image-picker';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import {
   DropItem,
   LoomUser,
   MediaPickerKind,
   MockCaptureOption,
+  StoryFrame,
 } from '../../types/loom';
 import {
   LONG_VIDEO_GALLERY_OPTIONS,
@@ -46,6 +48,8 @@ import { GlassSurface } from '../common/GlassSurface';
 import { useOverlayBackStack } from '../common/SmoothTransitionOverlay';
 import {
   ArrowLeftIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   ChevronUpTinyIcon,
   CloseIcon,
   FlipCameraIcon,
@@ -53,7 +57,9 @@ import {
   PauseIcon,
   PhotoFrameIcon,
   PlayBadgeIcon,
+  PlusIcon,
   RetakeIcon,
+  StoryFramesIcon,
   TitleTypeIcon,
   VerticalReelIcon,
   VideoIcon,
@@ -88,6 +94,22 @@ export interface UnifiedDropComposerProps {
 
 const MAX_TEXT_CHARS = 2000;
 const CHAR_COUNTER_THRESHOLD = 1500;
+const MAX_STORY_FRAMES = 6;
+const MIN_STORY_FRAMES = 2;
+
+interface DraftStoryFrame {
+  id: string;
+  kind: 'photo' | 'text';
+  mediaUrl?: string;
+  text: string;
+}
+
+function createInitialStoryFrames(seed = Date.now()): DraftStoryFrame[] {
+  return [
+    { id: `draft-sf-${seed}-1`, kind: 'photo', text: '' },
+    { id: `draft-sf-${seed}-2`, kind: 'text', text: '' },
+  ];
+}
 const MAX_REEL_MS = 10000;
 const REC_RING_SIZE = 68;
 const REC_RING_STROKE = 4;
@@ -119,9 +141,21 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
   const [isInlineMediaPlaying, setIsInlineMediaPlaying] = useState(true);
   const [inlineMediaElapsedMs, setInlineMediaElapsedMs] = useState(0);
 
+  const [isStoryMode, setIsStoryMode] = useState(
+    initialMediaPicker === 'story',
+  );
+  const [storyDraftFrames, setStoryDraftFrames] = useState<DraftStoryFrame[]>(
+    () => createInitialStoryFrames(),
+  );
+  const [activeStoryFrameIdx, setActiveStoryFrameIdx] = useState(0);
+
   const [showVideoMenu, setShowVideoMenu] = useState(false);
-  const [activeDrawer, setActiveDrawer] = useState<MediaPickerKind | null>(
-    initialMediaPicker,
+  const [activeDrawer, setActiveDrawer] = useState<
+    Exclude<MediaPickerKind, 'story'> | null
+  >(
+    initialMediaPicker && initialMediaPicker !== 'story'
+      ? initialMediaPicker
+      : null,
   );
   const [cameraFacing, setCameraFacing] = useState<'rear' | 'front'>('rear');
   const [isRecordingReel, setIsRecordingReel] = useState(false);
@@ -160,8 +194,15 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
     setAttachedMedia(null);
     setIsInlineMediaPlaying(true);
     setInlineMediaElapsedMs(0);
+    setIsStoryMode(initialMediaPicker === 'story');
+    setStoryDraftFrames(createInitialStoryFrames());
+    setActiveStoryFrameIdx(0);
     setShowVideoMenu(false);
-    setActiveDrawer(initialMediaPicker);
+    setActiveDrawer(
+      initialMediaPicker && initialMediaPicker !== 'story'
+        ? initialMediaPicker
+        : null,
+    );
     setCameraFacing('rear');
     setIsRecordingReel(false);
     setRecElapsedMs(0);
@@ -229,13 +270,23 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
     };
   }, [activeDrawer, attachedMedia, inlineReelScale, isInlineMediaPlaying]);
 
+  const validStoryFrames = storyDraftFrames.filter((f) =>
+    f.kind === 'photo' ? Boolean(f.mediaUrl) : f.text.trim().length > 0,
+  );
+
+  const hasStoryDraftContent = storyDraftFrames.some(
+    (f) => Boolean(f.mediaUrl) || f.text.trim().length > 0,
+  );
+
   const hasDraftContent =
     textInput.trim().length > 0 ||
     titleInput.trim().length > 0 ||
-    attachedMedia !== null;
+    attachedMedia !== null ||
+    (isStoryMode && hasStoryDraftContent);
 
-  const canSubmit =
-    (textInput.trim().length > 0 || attachedMedia !== null) && !isSubmitting;
+  const canSubmit = isStoryMode
+    ? validStoryFrames.length >= MIN_STORY_FRAMES && !isSubmitting
+    : (textInput.trim().length > 0 || attachedMedia !== null) && !isSubmitting;
 
   const requestBackOrClose = useCallback(() => {
     if (isSubmitting) return;
@@ -402,6 +453,9 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
 
   const handleToggleTitle = () => {
     triggerLightHaptic();
+    if (isStoryMode) {
+      setIsStoryMode(false);
+    }
     if (showTitleInput) {
       setShowTitleInput(false);
       setTitleInput('');
@@ -412,6 +466,88 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
       titleInputRef.current?.focus();
     }, 50);
   };
+
+  const handleToggleStoryMode = () => {
+    triggerLightHaptic();
+    Keyboard.dismiss();
+    setShowVideoMenu(false);
+    setActiveDrawer(null);
+    setIsStoryMode((curr) => !curr);
+  };
+
+  const updateActiveStoryFrame = useCallback(
+    (patch: Partial<DraftStoryFrame>) => {
+      setStoryDraftFrames((prev) =>
+        prev.map((frame, idx) =>
+          idx === activeStoryFrameIdx ? { ...frame, ...patch } : frame,
+        ),
+      );
+    },
+    [activeStoryFrameIdx],
+  );
+
+  const handlePickStoryPhoto = useCallback(async () => {
+    triggerLightHaptic();
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: false,
+        quality: 0.85,
+      });
+      if (!result.canceled && result.assets?.[0]?.uri) {
+        updateActiveStoryFrame({
+          kind: 'photo',
+          mediaUrl: result.assets[0].uri,
+        });
+      }
+    } catch {
+      // Fallback quick-pick gallery remains visible inline
+    }
+  }, [updateActiveStoryFrame]);
+
+  const handleAddStoryFrame = useCallback(() => {
+    if (storyDraftFrames.length >= MAX_STORY_FRAMES) return;
+    triggerLightHaptic();
+    const nextIdx = storyDraftFrames.length;
+    const nextFrame: DraftStoryFrame = {
+      id: `draft-sf-${Date.now()}-${nextIdx}`,
+      kind: nextIdx % 2 === 0 ? 'photo' : 'text',
+      text: '',
+    };
+    setStoryDraftFrames((prev) => [...prev, nextFrame]);
+    setActiveStoryFrameIdx(nextIdx);
+  }, [storyDraftFrames.length]);
+
+  const handleDeleteStoryFrame = useCallback(
+    (idx: number) => {
+      if (storyDraftFrames.length <= 1) return;
+      triggerLightHaptic();
+      setStoryDraftFrames((prev) => prev.filter((_, i) => i !== idx));
+      setActiveStoryFrameIdx((curr) => {
+        if (idx < curr) return Math.max(0, curr - 1);
+        if (idx === curr) return Math.max(0, Math.min(curr, storyDraftFrames.length - 2));
+        return curr;
+      });
+    },
+    [storyDraftFrames.length],
+  );
+
+  const handleMoveActiveStoryFrame = useCallback(
+    (delta: -1 | 1) => {
+      const targetIdx = activeStoryFrameIdx + delta;
+      if (targetIdx < 0 || targetIdx >= storyDraftFrames.length) return;
+      triggerLightHaptic();
+      setStoryDraftFrames((prev) => {
+        const next = [...prev];
+        const temp = next[activeStoryFrameIdx];
+        next[activeStoryFrameIdx] = next[targetIdx];
+        next[targetIdx] = temp;
+        return next;
+      });
+      setActiveStoryFrameIdx(targetIdx);
+    },
+    [activeStoryFrameIdx, storyDraftFrames.length],
+  );
 
   const buildUnifiedDraftDrop = (): DropItem => {
     const trimmedText = textInput.trim();
@@ -428,6 +564,37 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
     };
 
     const id = `user-drop-${Date.now()}`;
+
+    // Case 0: Permanent Multi-Frame Story Drop (2–6 frames)
+    if (isStoryMode) {
+      const builtFrames: StoryFrame[] = validStoryFrames.map((f, idx) => ({
+        id: `${id}-f-${idx + 1}`,
+        kind: f.kind,
+        mediaUrl: f.kind === 'photo' ? f.mediaUrl : undefined,
+        text: f.text.trim() || undefined,
+        durationMs: 5000,
+      }));
+      const firstPhoto = builtFrames.find(
+        (f) => f.kind === 'photo' && Boolean(f.mediaUrl),
+      );
+      const coverFrame = builtFrames[0];
+
+      return {
+        id,
+        kind: 'story',
+        mediaType: 'story',
+        mediaUrl:
+          coverFrame?.kind === 'photo' ? coverFrame.mediaUrl : firstPhoto?.mediaUrl,
+        imageUrl:
+          coverFrame?.kind === 'photo' ? coverFrame.mediaUrl : firstPhoto?.mediaUrl,
+        storyFrames: builtFrames,
+        author: baseAuthor,
+        timeAgo: 'Just now',
+        sparks: 1,
+        views: 1,
+        backdropGradient: ['#14161E', '#0D0E13', '#09090B'],
+      };
+    }
 
     // Case 1, 2, 3: Photo, Video, or 10s Reel is attached
     if (attachedMedia) {
@@ -677,7 +844,376 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
         </Pressable>
       </View>
 
-      {/* B. Open Frameless Writing Canvas */}
+      {/* B. Open Frameless Writing Canvas OR Story Sequence Builder */}
+      {isStoryMode ? (
+        <View style={styles.storyBuilderRoot}>
+          <ScrollView
+            style={styles.canvasScroll}
+            contentContainerStyle={styles.storyScrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {/* Active Frame Canvas Preview Card */}
+            {(() => {
+              const safeIdx = Math.min(
+                activeStoryFrameIdx,
+                Math.max(0, storyDraftFrames.length - 1),
+              );
+              const activeFrame = storyDraftFrames[safeIdx];
+              if (!activeFrame) return null;
+              const isPhotoSlide = activeFrame.kind === 'photo';
+              const previewCardHeight = Math.min(
+                430,
+                Math.max(296, Math.round(height * 0.48)),
+              );
+
+              return (
+                <View style={styles.storyCanvasSection}>
+                  <View
+                    style={[
+                      styles.storyPreviewCard,
+                      { height: previewCardHeight },
+                    ]}
+                  >
+                    {/* Header: Frame counter + Photo Slide / Text Slide toggle */}
+                    <View style={styles.storyCardTopRow}>
+                      <View style={styles.storyFrameBadge}>
+                        <StoryFramesIcon size={11} color={COLORS.coralGlow} />
+                        <Text style={styles.storyFrameBadgeText}>
+                          {`Frame ${safeIdx + 1} / ${storyDraftFrames.length}`}
+                        </Text>
+                      </View>
+
+                      <View style={styles.storyModePills}>
+                        <Pressable
+                          onPress={() => {
+                            triggerLightHaptic();
+                            updateActiveStoryFrame({ kind: 'photo' });
+                          }}
+                          style={[
+                            styles.storyModePill,
+                            isPhotoSlide && styles.storyModePillActive,
+                          ]}
+                          accessibilityRole="tab"
+                          accessibilityState={{ selected: isPhotoSlide }}
+                          accessibilityLabel="Photo Slide"
+                        >
+                          <Text
+                            style={[
+                              styles.storyModePillText,
+                              isPhotoSlide && styles.storyModePillTextActive,
+                            ]}
+                          >
+                            Photo Slide
+                          </Text>
+                        </Pressable>
+
+                        <Pressable
+                          onPress={() => {
+                            triggerLightHaptic();
+                            updateActiveStoryFrame({ kind: 'text' });
+                          }}
+                          style={[
+                            styles.storyModePill,
+                            !isPhotoSlide && styles.storyModePillActive,
+                          ]}
+                          accessibilityRole="tab"
+                          accessibilityState={{ selected: !isPhotoSlide }}
+                          accessibilityLabel="Text Slide"
+                        >
+                          <Text
+                            style={[
+                              styles.storyModePillText,
+                              !isPhotoSlide && styles.storyModePillTextActive,
+                            ]}
+                          >
+                            Text Slide
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+
+                    {/* Slide Body */}
+                    {isPhotoSlide ? (
+                      activeFrame.mediaUrl ? (
+                        <View style={styles.storyPhotoStage}>
+                          <Image
+                            source={{ uri: activeFrame.mediaUrl }}
+                            style={styles.storyPhotoImg}
+                            resizeMode="cover"
+                          />
+                          <LinearGradient
+                            colors={[
+                              'rgba(9, 9, 11, 0.36)',
+                              'rgba(9, 9, 11, 0)',
+                              'rgba(9, 9, 11, 0.78)',
+                            ]}
+                            locations={[0, 0.45, 1]}
+                            style={StyleSheet.absoluteFill}
+                            pointerEvents="none"
+                          />
+
+                          <View style={styles.storyPhotoActions}>
+                            <Pressable
+                              onPress={handlePickStoryPhoto}
+                              style={({ pressed }) => [
+                                styles.storyPhotoChipBtn,
+                                pressed && styles.pressedSoft,
+                              ]}
+                              accessibilityRole="button"
+                              accessibilityLabel="Replace slide photo"
+                            >
+                              <RetakeIcon size={12} color={COLORS.white} />
+                              <Text style={styles.storyPhotoChipText}>Replace</Text>
+                            </Pressable>
+
+                            <Pressable
+                              onPress={() => {
+                                triggerLightHaptic();
+                                updateActiveStoryFrame({ mediaUrl: undefined });
+                              }}
+                              style={({ pressed }) => [
+                                styles.storyPhotoClearBtn,
+                                pressed && styles.pressedSoft,
+                              ]}
+                              accessibilityRole="button"
+                              accessibilityLabel="Clear slide photo"
+                            >
+                              <CloseIcon size={13} color={COLORS.white} />
+                            </Pressable>
+                          </View>
+
+                          <View style={styles.storyPhotoCaptionWrap}>
+                            <TextInput
+                              value={activeFrame.text}
+                              onChangeText={(val) =>
+                                updateActiveStoryFrame({ text: val })
+                              }
+                              placeholder="Add a short caption... (optional)"
+                              placeholderTextColor="rgba(255, 255, 255, 0.56)"
+                              maxLength={120}
+                              style={[
+                                styles.storyPhotoCaptionInput,
+                                Platform.OS === 'web' &&
+                                  ({ outlineStyle: 'none' } as unknown as object),
+                              ]}
+                              accessibilityLabel="Story photo caption"
+                            />
+                          </View>
+                        </View>
+                      ) : (
+                        <View style={styles.storyEmptyPhotoStage}>
+                          <Pressable
+                            onPress={handlePickStoryPhoto}
+                            style={({ pressed }) => [
+                              styles.choosePhotoBtn,
+                              pressed && styles.pressedSoft,
+                            ]}
+                            accessibilityRole="button"
+                            accessibilityLabel="Choose Photo for story slide"
+                          >
+                            <PhotoFrameIcon size={18} color={COLORS.white} />
+                            <Text style={styles.choosePhotoBtnText}>
+                              Choose Photo
+                            </Text>
+                          </Pressable>
+
+                          <Text style={styles.quickSampleLabel}>
+                            OR QUICK PICK
+                          </Text>
+
+                          <View style={styles.quickSampleRow}>
+                            {PHOTO_GALLERY_OPTIONS.slice(0, 4).map((opt) => (
+                              <Pressable
+                                key={opt.id}
+                                onPress={() => {
+                                  triggerLightHaptic();
+                                  updateActiveStoryFrame({
+                                    kind: 'photo',
+                                    mediaUrl: opt.imageUrl,
+                                  });
+                                }}
+                                style={({ pressed }) => [
+                                  styles.quickSampleTile,
+                                  pressed && styles.pressedSoft,
+                                ]}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Pick ${opt.label} photo`}
+                              >
+                                <Image
+                                  source={{ uri: opt.imageUrl }}
+                                  style={styles.storyPhotoImg}
+                                  resizeMode="cover"
+                                />
+                              </Pressable>
+                            ))}
+                          </View>
+                        </View>
+                      )
+                    ) : (
+                      <View style={styles.storyTextSlideStage}>
+                        <TextInput
+                          value={activeFrame.text}
+                          onChangeText={(val) =>
+                            updateActiveStoryFrame({ text: val })
+                          }
+                          placeholder="Write your story frame..."
+                          placeholderTextColor="rgba(255, 255, 255, 0.36)"
+                          multiline
+                          maxLength={220}
+                          textAlignVertical="center"
+                          style={[
+                            styles.storyTextSlideInput,
+                            Platform.OS === 'web' &&
+                              ({ outlineStyle: 'none' } as unknown as object),
+                          ]}
+                          accessibilityLabel="Story text slide input"
+                        />
+                      </View>
+                    )}
+                  </View>
+
+                  {/* Validation helper (< 2 populated frames) */}
+                  {validStoryFrames.length < MIN_STORY_FRAMES && (
+                    <Text style={styles.storyValidationText}>
+                      Add at least 2 frames to publish a Story
+                    </Text>
+                  )}
+                </View>
+              );
+            })()}
+          </ScrollView>
+
+          {/* Compact Horizontal Frame Strip + Reorder Controls directly above toolbar */}
+          <View style={styles.storyFrameStripBar}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.storyStripContent}
+            >
+              {storyDraftFrames.map((frame, idx) => {
+                const isSelected = idx === activeStoryFrameIdx;
+                const isPopulated =
+                  frame.kind === 'photo'
+                    ? Boolean(frame.mediaUrl)
+                    : frame.text.trim().length > 0;
+                return (
+                  <View key={frame.id} style={styles.storyThumbWrapper}>
+                    <Pressable
+                      onPress={() => {
+                        triggerLightHaptic();
+                        setActiveStoryFrameIdx(idx);
+                      }}
+                      style={({ pressed }) => [
+                        styles.storyThumbBtn,
+                        isSelected && styles.storyThumbBtnActive,
+                        pressed && styles.pressedSoft,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Select story frame ${idx + 1}`}
+                      accessibilityState={{ selected: isSelected }}
+                    >
+                      {frame.kind === 'photo' && frame.mediaUrl ? (
+                        <Image
+                          source={{ uri: frame.mediaUrl }}
+                          style={styles.storyThumbImg}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <View style={styles.storyThumbTextIcon}>
+                          <Text style={styles.storyThumbNum}>{idx + 1}</Text>
+                        </View>
+                      )}
+                      <View
+                        style={[
+                          styles.storyThumbIndexBadge,
+                          isPopulated && styles.storyThumbIndexPopulated,
+                        ]}
+                        pointerEvents="none"
+                      >
+                        <Text style={styles.storyThumbIndexText}>{idx + 1}</Text>
+                      </View>
+                    </Pressable>
+
+                    {storyDraftFrames.length > 1 && (
+                      <Pressable
+                        onPress={() => handleDeleteStoryFrame(idx)}
+                        hitSlop={4}
+                        style={styles.storyThumbDeleteBtn}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Delete frame ${idx + 1}`}
+                      >
+                        <CloseIcon size={9} color={COLORS.white} />
+                      </Pressable>
+                    )}
+                  </View>
+                );
+              })}
+
+              {storyDraftFrames.length < MAX_STORY_FRAMES && (
+                <Pressable
+                  onPress={handleAddStoryFrame}
+                  style={({ pressed }) => [
+                    styles.addFrameTile,
+                    pressed && styles.pressedSoft,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Add story frame"
+                >
+                  <PlusIcon size={14} color={COLORS.coralGlow} />
+                  <Text style={styles.addFrameText}>+ Frame</Text>
+                </Pressable>
+              )}
+            </ScrollView>
+
+            {/* Active Frame < / > Reorder Controls */}
+            {storyDraftFrames.length > 1 && (
+              <View style={styles.reorderGroup}>
+                <Pressable
+                  onPress={() => handleMoveActiveStoryFrame(-1)}
+                  disabled={activeStoryFrameIdx === 0}
+                  style={({ pressed }) => [
+                    styles.reorderBtn,
+                    activeStoryFrameIdx === 0 && styles.reorderBtnDisabled,
+                    pressed && styles.pressedSoft,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Move active frame left"
+                >
+                  <ChevronLeftIcon
+                    size={14}
+                    color={
+                      activeStoryFrameIdx === 0 ? COLORS.zincDim : COLORS.white
+                    }
+                  />
+                </Pressable>
+                <Pressable
+                  onPress={() => handleMoveActiveStoryFrame(1)}
+                  disabled={activeStoryFrameIdx >= storyDraftFrames.length - 1}
+                  style={({ pressed }) => [
+                    styles.reorderBtn,
+                    activeStoryFrameIdx >= storyDraftFrames.length - 1 &&
+                      styles.reorderBtnDisabled,
+                    pressed && styles.pressedSoft,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Move active frame right"
+                >
+                  <ChevronRightIcon
+                    size={14}
+                    color={
+                      activeStoryFrameIdx >= storyDraftFrames.length - 1
+                        ? COLORS.zincDim
+                        : COLORS.white
+                    }
+                  />
+                </Pressable>
+              </View>
+            )}
+          </View>
+        </View>
+      ) : (
       <ScrollView
         style={styles.canvasScroll}
         contentContainerStyle={styles.canvasContent}
@@ -895,6 +1431,7 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
           </View>
         )}
       </ScrollView>
+      )}
 
       {/* Drop-Up Popover Menu for Video vs. Reel (Anchored above Video icon) */}
       {showVideoMenu && (
@@ -982,12 +1519,14 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
             onPress={() => {
               triggerLightHaptic();
               Keyboard.dismiss();
+              setIsStoryMode(false);
               setShowVideoMenu(false);
               setActiveDrawer((prev) => (prev === 'photo' ? null : 'photo'));
             }}
             style={({ pressed }) => [
               styles.toolBtn,
-              (activeDrawer === 'photo' || attachedMedia?.type === 'photo') &&
+              !isStoryMode &&
+                (activeDrawer === 'photo' || attachedMedia?.type === 'photo') &&
                 styles.toolBtnActive,
               pressed && styles.pressedSoft,
             ]}
@@ -995,13 +1534,15 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
             accessibilityLabel="Attach photo"
             accessibilityState={{
               selected:
-                activeDrawer === 'photo' || attachedMedia?.type === 'photo',
+                !isStoryMode &&
+                (activeDrawer === 'photo' || attachedMedia?.type === 'photo'),
             }}
           >
             <PhotoFrameIcon
               size={20}
               color={
-                activeDrawer === 'photo' || attachedMedia?.type === 'photo'
+                !isStoryMode &&
+                (activeDrawer === 'photo' || attachedMedia?.type === 'photo')
                   ? COLORS.coral
                   : COLORS.zincLight
               }
@@ -1012,17 +1553,19 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
             onPress={() => {
               triggerLightHaptic();
               Keyboard.dismiss();
+              setIsStoryMode(false);
               setActiveDrawer(null);
               setShowVideoMenu((open) => !open);
             }}
             style={({ pressed }) => [
               styles.toolBtn,
               styles.videoToolbarBtn,
-              (showVideoMenu ||
-                activeDrawer === 'video' ||
-                activeDrawer === 'reel' ||
-                attachedMedia?.type === 'video' ||
-                attachedMedia?.type === 'reel') &&
+              !isStoryMode &&
+                (showVideoMenu ||
+                  activeDrawer === 'video' ||
+                  activeDrawer === 'reel' ||
+                  attachedMedia?.type === 'video' ||
+                  attachedMedia?.type === 'reel') &&
                 styles.toolBtnActive,
               pressed && styles.pressedSoft,
             ]}
@@ -1031,21 +1574,23 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
             accessibilityState={{
               expanded: showVideoMenu,
               selected:
-                showVideoMenu ||
-                activeDrawer === 'video' ||
-                activeDrawer === 'reel' ||
-                attachedMedia?.type === 'video' ||
-                attachedMedia?.type === 'reel',
+                !isStoryMode &&
+                (showVideoMenu ||
+                  activeDrawer === 'video' ||
+                  activeDrawer === 'reel' ||
+                  attachedMedia?.type === 'video' ||
+                  attachedMedia?.type === 'reel'),
             }}
           >
             <VideoIcon
               size={20}
               color={
-                showVideoMenu ||
-                activeDrawer === 'video' ||
-                activeDrawer === 'reel' ||
-                attachedMedia?.type === 'video' ||
-                attachedMedia?.type === 'reel'
+                !isStoryMode &&
+                (showVideoMenu ||
+                  activeDrawer === 'video' ||
+                  activeDrawer === 'reel' ||
+                  attachedMedia?.type === 'video' ||
+                  attachedMedia?.type === 'reel')
                   ? COLORS.coral
                   : COLORS.zincLight
               }
@@ -1053,11 +1598,12 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
             <ChevronUpTinyIcon
               size={9}
               color={
-                showVideoMenu ||
-                activeDrawer === 'video' ||
-                activeDrawer === 'reel' ||
-                attachedMedia?.type === 'video' ||
-                attachedMedia?.type === 'reel'
+                !isStoryMode &&
+                (showVideoMenu ||
+                  activeDrawer === 'video' ||
+                  activeDrawer === 'reel' ||
+                  attachedMedia?.type === 'video' ||
+                  attachedMedia?.type === 'reel')
                   ? COLORS.coral
                   : COLORS.zincMuted
               }
@@ -1071,21 +1617,38 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
             }}
             style={({ pressed }) => [
               styles.toolBtn,
-              showTitleInput && styles.toolBtnActive,
+              !isStoryMode && showTitleInput && styles.toolBtnActive,
               pressed && styles.pressedSoft,
             ]}
             accessibilityRole="button"
             accessibilityLabel="Toggle optional title"
-            accessibilityState={{ selected: showTitleInput }}
+            accessibilityState={{ selected: !isStoryMode && showTitleInput }}
           >
             <TitleTypeIcon
               size={19}
-              color={showTitleInput ? COLORS.coral : COLORS.zincLight}
+              color={!isStoryMode && showTitleInput ? COLORS.coral : COLORS.zincLight}
+            />
+          </Pressable>
+
+          <Pressable
+            onPress={handleToggleStoryMode}
+            style={({ pressed }) => [
+              styles.toolBtn,
+              isStoryMode && styles.toolBtnActive,
+              pressed && styles.pressedSoft,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Build Story sequence"
+            accessibilityState={{ selected: isStoryMode }}
+          >
+            <StoryFramesIcon
+              size={19}
+              color={isStoryMode ? COLORS.coral : COLORS.zincLight}
             />
           </Pressable>
         </View>
 
-        {showCharCounter && (
+        {!isStoryMode && showCharCounter && (
           <Text
             style={[
               styles.charCounter,
@@ -2236,5 +2799,320 @@ const styles = StyleSheet.create({
   pressedSoft: {
     opacity: 0.84,
     transform: [{ scale: 0.975 }],
+  },
+  // Story Sequence Builder
+  storyBuilderRoot: {
+    flex: 1,
+  },
+  storyScrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 14,
+  },
+  storyCanvasSection: {
+    alignItems: 'center',
+    gap: 10,
+  },
+  storyPreviewCard: {
+    width: '100%',
+    maxWidth: 336,
+    borderRadius: 18,
+    overflow: 'hidden',
+    backgroundColor: '#111114',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  storyCardTopRow: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: 'rgba(18, 18, 22, 0.88)',
+    zIndex: 4,
+  },
+  storyFrameBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  storyFrameBadgeText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    color: COLORS.zincLight,
+    fontVariant: ['tabular-nums'],
+  },
+  storyModePills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  storyModePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.10)',
+  },
+  storyModePillActive: {
+    backgroundColor: COLORS.white,
+    borderColor: COLORS.white,
+  },
+  storyModePillText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 11,
+    color: COLORS.zincLight,
+  },
+  storyModePillTextActive: {
+    color: COLORS.obsidian,
+  },
+  storyPhotoStage: {
+    flex: 1,
+    position: 'relative',
+    backgroundColor: '#0E0E12',
+  },
+  storyPhotoImg: {
+    width: '100%',
+    height: '100%',
+  },
+  storyPhotoActions: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  storyPhotoChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(18, 18, 22, 0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  storyPhotoChipText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 11.5,
+    color: COLORS.white,
+  },
+  storyPhotoClearBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(18, 18, 22, 0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  storyPhotoCaptionWrap: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(9, 9, 11, 0.68)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  storyPhotoCaptionInput: {
+    fontFamily: FONTS.medium,
+    fontSize: 13.5,
+    color: COLORS.white,
+    paddingVertical: 2,
+  },
+  storyEmptyPhotoStage: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    gap: 12,
+    backgroundColor: '#0E0E12',
+  },
+  choosePhotoBtn: {
+    minHeight: 44,
+    paddingHorizontal: 18,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 79, 43, 0.18)',
+    borderWidth: 1,
+    borderColor: COLORS.coralBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  choosePhotoBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13.5,
+    color: COLORS.white,
+  },
+  quickSampleLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    letterSpacing: 1,
+    color: COLORS.zincMuted,
+  },
+  quickSampleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  quickSampleTile: {
+    width: 60,
+    height: 76,
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  storyTextSlideStage: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+    backgroundColor: COLORS.obsidian,
+  },
+  storyTextSlideInput: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 20,
+    lineHeight: 29,
+    color: COLORS.white,
+    textAlign: 'center',
+    minHeight: 140,
+  },
+  storyValidationText: {
+    fontFamily: FONTS.medium,
+    fontSize: 12.5,
+    color: COLORS.zincMuted,
+    textAlign: 'center',
+  },
+  storyFrameStripBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: '#0C0C10',
+    gap: 8,
+  },
+  storyStripContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingRight: 8,
+  },
+  storyThumbWrapper: {
+    position: 'relative',
+    paddingTop: 4,
+    paddingRight: 4,
+  },
+  storyThumbBtn: {
+    width: 46,
+    height: 62,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#16161B',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    position: 'relative',
+  },
+  storyThumbBtnActive: {
+    borderColor: COLORS.coral,
+  },
+  storyThumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  storyThumbTextIcon: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#121216',
+  },
+  storyThumbNum: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: COLORS.zincLight,
+    fontVariant: ['tabular-nums'],
+  },
+  storyThumbIndexBadge: {
+    position: 'absolute',
+    left: 4,
+    bottom: 4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    backgroundColor: 'rgba(9, 9, 11, 0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  storyThumbIndexPopulated: {
+    backgroundColor: COLORS.coral,
+  },
+  storyThumbIndexText: {
+    fontFamily: FONTS.bold,
+    fontSize: 9.5,
+    color: COLORS.white,
+    fontVariant: ['tabular-nums'],
+  },
+  storyThumbDeleteBtn: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: 'rgba(18, 18, 22, 0.94)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addFrameTile: {
+    height: 62,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: COLORS.coralBorder,
+    backgroundColor: 'rgba(255, 79, 43, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    marginTop: 4,
+  },
+  addFrameText: {
+    fontFamily: FONTS.bold,
+    fontSize: 10.5,
+    color: COLORS.coralGlow,
+  },
+  reorderGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  reorderBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reorderBtnDisabled: {
+    opacity: 0.45,
   },
 });

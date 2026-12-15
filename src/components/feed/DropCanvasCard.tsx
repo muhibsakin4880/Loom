@@ -44,6 +44,7 @@ import {
   VolumeActiveIcon,
   VolumeMutedIcon,
 } from '../icons/LoomIcons';
+import { StoryDropPlayer } from './StoryDropPlayer';
 import { estimateTextLines, resolveDropContent } from '../../utils/dropContent';
 import {
   formatCompactCount,
@@ -59,6 +60,8 @@ interface DropCanvasCardProps {
   insets: EdgeInsets;
   navHeight: number;
   isActive: boolean;
+  /** True when this slide is selected even if paused by an overlay; defaults to isActive. */
+  isSelectedSlide?: boolean;
   isMuted: boolean;
   onToggleMute: () => void;
   /** Tighter bottom positioning when rendered inside the Quick Drop / Seed review modal */
@@ -88,6 +91,7 @@ interface DropCanvasCardProps {
   onOpenReadingView?: (drop: DropItem) => void;
   onOpenMediaPreview?: (drop: DropItem) => void;
   onOpenComments?: (drop: DropItem) => void;
+  onStoryFrameChange?: (dropId: string, frameIndex: number) => void;
 }
 
 export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
@@ -97,6 +101,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
   insets,
   navHeight,
   isActive,
+  isSelectedSlide,
   isMuted,
   onToggleMute,
   isPreview = false,
@@ -118,6 +123,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
   onOpenReadingView,
   onOpenMediaPreview,
   onOpenComments,
+  onStoryFrameChange,
 }) => {
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
@@ -147,15 +153,18 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
   const videoSparkScale = useSharedValue(1);
 
   const resolved = resolveDropContent(drop);
+  const isStoryDrop =
+    resolved.layout === 'story_sequence' && resolved.storyFrames.length > 0;
   const isVideoDrop =
     resolved.mediaType === 'video' && Boolean(resolved.mediaUrl);
   const isFullBleedReel =
     resolved.layout === 'media_first' && resolved.mediaType === 'reel';
   const isFullBleedMedia =
-    resolved.layout === 'media_first' && !isVideoDrop;
+    resolved.layout === 'media_first' && !isVideoDrop && !isStoryDrop;
   const hasAnyMedia =
     resolved.mediaType !== null &&
     resolved.mediaType !== 'video' &&
+    resolved.mediaType !== 'story' &&
     Boolean(resolved.mediaUrl);
   const reelDurationSec = resolved.videoDurationSec;
   const reelDurationMs = reelDurationSec * 1000;
@@ -494,6 +503,17 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
   );
   const attachedDurationLabel = formatDurationMMSS(resolved.durationSec);
 
+  const storyTopOffset = isPreview
+    ? insets.top + 84
+    : isCollectionViewer
+      ? insets.top + 62
+      : insets.top + 216;
+  const storyCaptionBottom = isPreview
+    ? Math.max(insets.bottom, 16) + 108
+    : isCollectionViewer
+      ? navHeight + 28
+      : contributorBottom + 48;
+
   // Enterprise Edge-to-Edge Video Cinema stack sizing (Main Home Feed & Collection Viewer)
   const videoDescriptionCopy = resolved.bodyText ?? resolved.caption;
   const isVideoDescLong =
@@ -541,6 +561,25 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
         style={StyleSheet.absoluteFill}
         pointerEvents="none"
       />
+
+      {/* ==================================================================== */}
+      {/* LAYOUT S: Permanent Auto-Advancing Multi-Frame Story Drop            */}
+      {/* ==================================================================== */}
+      {isStoryDrop && (
+        <StoryDropPlayer
+          dropId={drop.id}
+          frames={resolved.storyFrames}
+          width={width}
+          height={height}
+          topChromeOffset={storyTopOffset}
+          bottomCaptionOffset={storyCaptionBottom}
+          isSelectedDrop={isSelectedSlide ?? isActive}
+          isPlaying={isActive}
+          shouldSuppressTap={shouldSuppressTap}
+          splashReplayKey={splashReplayKey}
+          onFrameChange={onStoryFrameChange}
+        />
+      )}
 
       {/* ==================================================================== */}
       {/* ENTERPRISE VIDEO DROP INTERFACE (Home Feed & Collection Viewer)      */}

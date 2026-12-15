@@ -56,6 +56,7 @@ const FORMAT_TAGS: Record<DropKind, string> = {
   photo: 'PHOTO',
   video: 'VIDEO',
   reel: 'REEL',
+  story: 'STORY',
   text_status: 'STATUS',
   story_text: 'STORY',
 };
@@ -313,6 +314,7 @@ export const ProfileDropViewerModal: React.FC<
                           insets={insets}
                           navHeight={DOCK_RESERVED_HEIGHT}
                           isCollectionViewer
+                          isSelectedSlide={index === activeIndex}
                           isActive={
                             index === activeIndex &&
                             !menuOpen &&

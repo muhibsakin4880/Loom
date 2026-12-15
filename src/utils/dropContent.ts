@@ -1,11 +1,16 @@
-import { DropItem } from '../types/loom';
+import { DropItem, StoryFrame } from '../types/loom';
 
-export type DropContentLayout = 'text_only' | 'media_first' | 'text_with_media';
+export type DropContentLayout =
+  | 'text_only'
+  | 'media_first'
+  | 'text_with_media'
+  | 'story_sequence';
 
 export interface ResolvedDropContent {
   layout: DropContentLayout;
-  mediaType: 'photo' | 'video' | 'reel' | null;
+  mediaType: 'photo' | 'video' | 'reel' | 'story' | null;
   mediaUrl?: string;
+  storyFrames: StoryFrame[];
   title?: string;
   bodyText?: string;
   caption?: string;
@@ -18,7 +23,7 @@ export interface ResolvedDropContent {
   videoDurationSec: number;
   aspectRatio: number;
   hasTextNoteOnMedia: boolean;
-  badgeLabel: 'PHOTO' | 'VIDEO' | 'REEL' | 'POST' | 'STATUS';
+  badgeLabel: 'PHOTO' | 'VIDEO' | 'REEL' | 'STORY' | 'POST' | 'STATUS';
 }
 
 const UPPERCASE_SMALL_WORDS = new Set([
@@ -86,19 +91,59 @@ export function estimateTextLines(
  * used identically across Home Feed, Collection Viewer, Reading Sheet, and Grids.
  */
 export function resolveDropContent(drop: DropItem): ResolvedDropContent {
-  const mediaType: 'photo' | 'video' | 'reel' | null =
+  const mediaType: 'photo' | 'video' | 'reel' | 'story' | null =
     drop.mediaType !== undefined
       ? drop.mediaType
-      : drop.kind === 'video'
-        ? 'video'
-        : drop.kind === 'reel'
-          ? 'reel'
-          : drop.kind === 'photo'
-            ? 'photo'
-            : null;
+      : drop.kind === 'story'
+        ? 'story'
+        : drop.kind === 'video'
+          ? 'video'
+          : drop.kind === 'reel'
+            ? 'reel'
+            : drop.kind === 'photo'
+              ? 'photo'
+              : null;
+
+  const storyFrames = drop.storyFrames ?? [];
+
+  if (mediaType === 'story' && storyFrames.length > 0) {
+    const coverFrame = storyFrames[0];
+    const coverMediaUrl =
+      coverFrame.kind === 'photo' ? coverFrame.mediaUrl : undefined;
+    const coverText = coverFrame.text?.trim();
+    const firstPhotoUrl =
+      coverMediaUrl ??
+      storyFrames.find((f) => f.kind === 'photo' && Boolean(f.mediaUrl))?.mediaUrl;
+    const totalDurationSec = Math.max(
+      1,
+      Math.round(
+        storyFrames.reduce((sum, f) => sum + (f.durationMs ?? 5000), 0) / 1000,
+      ),
+    );
+
+    return {
+      layout: 'story_sequence',
+      mediaType: 'story',
+      mediaUrl: coverMediaUrl ?? (coverFrame.kind === 'photo' ? firstPhotoUrl : undefined),
+      storyFrames,
+      title: drop.title?.trim(),
+      bodyText: coverFrame.kind === 'text' ? coverText : undefined,
+      caption: coverFrame.kind === 'photo' ? coverText : undefined,
+      estimatedTextLines: estimateTextLines(coverText, 32),
+      isShortText: false,
+      isLongTextOnly: false,
+      isLongTextWithMedia: false,
+      isCaptionLong: false,
+      durationSec: totalDurationSec,
+      videoDurationSec: totalDurationSec,
+      aspectRatio: 9 / 16,
+      hasTextNoteOnMedia: Boolean(coverText),
+      badgeLabel: 'STORY',
+    };
+  }
 
   const mediaUrl = drop.mediaUrl ?? drop.imageUrl;
-  const hasMedia = Boolean(mediaType && mediaUrl);
+  const hasMedia = Boolean(mediaType && mediaType !== 'story' && mediaUrl);
 
   const rawText = (drop.text ?? (hasMedia ? undefined : drop.statement))?.trim();
   const bodyText = rawText && rawText.length > 0 ? rawText : undefined;
@@ -152,6 +197,7 @@ export function resolveDropContent(drop: DropItem): ResolvedDropContent {
     layout,
     mediaType,
     mediaUrl,
+    storyFrames,
     title,
     bodyText,
     caption,

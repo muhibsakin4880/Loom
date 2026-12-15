@@ -133,6 +133,7 @@ interface VerticalCtaRowProps {
   ) => void;
   shouldSuppressTap: () => boolean;
   onScrubStateChange: (isScrubbing: boolean) => void;
+  onStoryFrameChange?: (dropId: string, frameIndex: number) => void;
 }
 
 function getDomScrollElement(
@@ -164,7 +165,11 @@ function isInteractiveFeedControl(
   let node = target as HTMLElement | null;
   while (node && node !== boundary) {
     const testId = node.getAttribute?.('data-testid');
-    if (testId === 'reel-tap-surface' || testId === 'video-tap-surface') {
+    if (
+      testId === 'reel-tap-surface' ||
+      testId === 'video-tap-surface' ||
+      testId === 'story-tap-stage'
+    ) {
       node = node.parentElement;
       continue;
     }
@@ -239,6 +244,7 @@ const VerticalCtaRow: React.FC<VerticalCtaRowProps> = React.memo(
     onHorizontalIndexCommit,
     shouldSuppressTap,
     onScrubStateChange,
+    onStoryFrameChange,
   }) => {
     const listRef = useRef<FlatList<DropItem> | null>(null);
     const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -406,6 +412,7 @@ const VerticalCtaRow: React.FC<VerticalCtaRowProps> = React.memo(
                   height={feedHeight}
                   insets={insets}
                   navHeight={0}
+                  isSelectedSlide={isCurrentRow && index === rememberedDropIdx}
                   isActive={isRowActive && index === rememberedDropIdx}
                   isMuted={isMuted}
                   onToggleMute={onToggleMute}
@@ -434,6 +441,7 @@ const VerticalCtaRow: React.FC<VerticalCtaRowProps> = React.memo(
                   onOpenReadingView={(drop) => onOpenReadingView(channel, drop)}
                   onOpenMediaPreview={onOpenMediaPreview}
                   onOpenComments={(drop) => onOpenComments(channel, drop)}
+                  onStoryFrameChange={onStoryFrameChange}
                 />
               </View>
             );
@@ -500,6 +508,21 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
     controlledMuted !== undefined ? controlledMuted : internalMuted;
   const [hasSwipedHorizontally, setHasSwipedHorizontally] = useState(false);
   const [isScrubbingVideo, setIsScrubbingVideo] = useState(false);
+  const [activeStoryFrame, setActiveStoryFrame] = useState<{
+    dropId: string;
+    frameIndex: number;
+  } | null>(null);
+
+  const handleStoryFrameChange = useCallback(
+    (dropId: string, frameIndex: number) => {
+      setActiveStoryFrame((prev) =>
+        prev && prev.dropId === dropId && prev.frameIndex === frameIndex
+          ? prev
+          : { dropId, frameIndex },
+      );
+    },
+    [],
+  );
 
   const isFeedInteractive =
     isFocused && splashFinished && !isOverlayOpen && channels.length > 0;
@@ -1371,6 +1394,7 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
                     onHorizontalIndexCommit={handleHorizontalIndexCommit}
                     shouldSuppressTap={shouldSuppressTap}
                     onScrubStateChange={setIsScrubbingVideo}
+                    onStoryFrameChange={handleStoryFrameChange}
                   />
                 );
               }}
@@ -1386,6 +1410,11 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
           onSelectTab={handleSelectFeedTab}
           channel={activeChannel}
           activeDropIndex={activeDropIdx}
+          activeStoryFrameIndex={
+            activeDrop && activeStoryFrame?.dropId === activeDrop.id
+              ? activeStoryFrame.frameIndex
+              : 0
+          }
           isTunedIn={isCurrentChannelTuned}
           originBadge={originBadge}
           onSelectDropIndex={handleJumpToDrop}

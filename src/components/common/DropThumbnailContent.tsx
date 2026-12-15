@@ -9,6 +9,7 @@ import {
   CameraIcon,
   LandscapeVideoIcon,
   PlayBadgeIcon,
+  StoryFramesIcon,
   TextCardIcon,
 } from '../icons/LoomIcons';
 
@@ -50,6 +51,7 @@ export const DropThumbnailContent: React.FC<DropThumbnailContentProps> = React.m
   }, [mediaUrl]);
 
   const mediaType = resolved?.mediaType ?? null;
+  const isStory = mediaType === 'story' && (resolved?.storyFrames.length ?? 0) > 0;
   const isTextOnly = !mediaType || !mediaUrl;
   const durationLabel = formatDurationMMSS(resolved?.durationSec ?? 10);
   const hasImage = Boolean(mediaType && mediaUrl && !imageFailed);
@@ -298,6 +300,15 @@ export const DropThumbnailContent: React.FC<DropThumbnailContentProps> = React.m
           <Text style={styles.gridVideoText}>VIDEO · {durationLabel}</Text>
         </View>
       )}
+
+      {isStory && reelBadgePosition !== 'none' && (
+        <View style={[styles.gridStoryBadge, styles.gridReelTopRight]}>
+          <StoryFramesIcon size={10.5} color={COLORS.coralGlow} />
+          <Text style={styles.gridReelText}>
+            {resolved?.storyFrames.length}
+          </Text>
+        </View>
+      )}
     </View>
   );
 });
@@ -451,6 +462,19 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(18, 18, 22, 0.86)',
     borderWidth: 1,
     borderColor: 'rgba(255, 79, 43, 0.36)',
+  },
+  gridStoryBadge: {
+    position: 'absolute',
+    top: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(18, 18, 22, 0.84)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   gridVideoText: {
     fontFamily: FONTS.bold,

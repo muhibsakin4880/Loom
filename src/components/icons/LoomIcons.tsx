@@ -873,3 +873,35 @@ export const ChevronLeftIcon: React.FC<IconProps> = ({
     />
   </Svg>
 );
+
+/**
+ * Clean monochrome Stacked-Frames icon representing a permanent multi-frame Story Drop.
+ */
+export const StoryFramesIcon: React.FC<IconProps> = ({
+  size = 18,
+  color = COLORS.white,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Rect
+      x={3.2}
+      y={4.2}
+      width={12.4}
+      height={15.6}
+      rx={2.5}
+      stroke={color}
+      strokeWidth={1.85}
+    />
+    <Path
+      d="M18.2 6.2V17.8"
+      stroke={color}
+      strokeWidth={1.85}
+      strokeLinecap="round"
+    />
+    <Path
+      d="M21 8.4V15.6"
+      stroke={color}
+      strokeWidth={1.85}
+      strokeLinecap="round"
+    />
+  </Svg>
+);
