@@ -1,7 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BackHandler,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,16 +8,15 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import Animated, {
-  Easing,
   FadeIn,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
-  withTiming,
 } from 'react-native-reanimated';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import { CtaChannel, DropItem } from '../../types/loom';
 import { resolveCreatorProfile } from '../../data/creatorProfiles';
+import { StreakFlame } from '../common/UrgencySurfaces';
 import { COLORS, FONTS } from '../../theme/tokens';
 import { LoomMark } from '../brand/LoomMark';
 import { DropThumbnailContent } from '../common/DropThumbnailContent';
@@ -28,6 +25,7 @@ import {
   FollowCreatorButton,
   TuneInLoomButton,
 } from '../common/RelationshipControls';
+import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
 import { DropCanvasCard } from '../feed/DropCanvasCard';
 import { RightMicroRail } from '../feed/RightMicroRail';
 import {
@@ -42,6 +40,7 @@ import {
   computeDropViews,
 } from '../../utils/profileMetrics';
 import { triggerLightHaptic } from '../../utils/haptics';
+import { resolveDropContent } from '../../utils/dropContent';
 
 type CreatorSegment = 'looms' | 'drops';
 
@@ -53,6 +52,7 @@ interface CreatorProfileModalProps {
   tunedInLoomIds: string[];
   sparkedMap: Record<string, boolean>;
   isHigherModalOpen: boolean;
+  zIndex?: number;
   onClose: () => void;
   onToggleFollow: (handle: string) => void;
   onToggleTuneIn: (channel: CtaChannel) => void;
@@ -63,197 +63,184 @@ interface CreatorProfileModalProps {
   onShareCta: (channel: CtaChannel) => void;
   onOpenReadingView?: (channel: CtaChannel, drop: DropItem) => void;
   onOpenMediaPreview?: (drop: DropItem) => void;
+  onOpenComments?: (channel: CtaChannel, drop: DropItem) => void;
 }
 
-export const CreatorProfileModal: React.FC<CreatorProfileModalProps> = ({
-  creatorHandle,
-  insets,
-  channelsData,
-  followedCreators,
-  tunedInLoomIds,
-  sparkedMap,
-  isHigherModalOpen,
-  onClose,
-  onToggleFollow,
-  onToggleTuneIn,
-  onOpenLoomGrid,
-  onOpenInsights,
-  onShareCreator,
-  onRequestSpark,
-  onShareCta,
-  onOpenReadingView,
-  onOpenMediaPreview,
-}) => {
-  const { width, height } = useWindowDimensions();
-  const [activeSegment, setActiveSegment] = useState<CreatorSegment>('looms');
-  const [viewerTarget, setViewerTarget] = useState<{
-    channelId: string;
-    dropId: string;
-  } | null>(null);
-  const [isViewerMuted, setIsViewerMuted] = useState(true);
+export const CreatorProfileModal: React.FC<CreatorProfileModalProps> =
+  React.memo(({
+    creatorHandle: propHandle,
+    insets,
+    channelsData,
+    followedCreators,
+    tunedInLoomIds,
+    sparkedMap,
+    isHigherModalOpen,
+    zIndex = 82,
+    onClose,
+    onToggleFollow,
+    onToggleTuneIn,
+    onOpenLoomGrid,
+    onOpenInsights,
+    onShareCreator,
+    onRequestSpark,
+    onShareCta,
+    onOpenReadingView,
+    onOpenMediaPreview,
+    onOpenComments,
+  }) => {
+    const { width, height } = useWindowDimensions();
+    const [activeSegment, setActiveSegment] = useState<CreatorSegment>('looms');
+    const [viewerTarget, setViewerTarget] = useState<{
+      channelId: string;
+      dropId: string;
+    } | null>(null);
+    const [isViewerMuted, setIsViewerMuted] = useState(true);
 
-  const slideX = useSharedValue(width);
-  const visible = creatorHandle !== null;
-
-  useEffect(() => {
-    setViewerTarget(null);
-    setActiveSegment('looms');
-    if (visible) {
-      slideX.value = width;
-      slideX.value = withTiming(0, {
-        duration: 240,
-        easing: Easing.out(Easing.cubic),
-      });
-    } else {
-      slideX.value = width;
+    const cachedHandleRef = useRef<string | null>(null);
+    if (propHandle) {
+      cachedHandleRef.current = propHandle;
     }
-  }, [creatorHandle, slideX, visible, width]);
+    const creatorHandle = propHandle ?? cachedHandleRef.current;
 
-  const segmentWidth = Math.floor((width - 32 - 6) / 2);
-  const indicatorX = useSharedValue(activeSegment === 'looms' ? 0 : segmentWidth);
+    const visible = propHandle !== null;
 
-  useEffect(() => {
-    indicatorX.value = withSpring(
-      activeSegment === 'looms' ? 0 : segmentWidth,
-      {
-        damping: 20,
-        stiffness: 240,
-        mass: 0.8,
-      },
-    );
-  }, [activeSegment, indicatorX, segmentWidth]);
+    useEffect(() => {
+      if (visible) {
+        setViewerTarget(null);
+        setActiveSegment('looms');
+      }
+    }, [propHandle, visible]);
 
-  useEffect(() => {
-    if (!visible) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (isHigherModalOpen) return false;
+    const segmentWidth = Math.floor((width - 32 - 6) / 2);
+    const indicatorX = useSharedValue(activeSegment === 'looms' ? 0 : segmentWidth);
+
+    useEffect(() => {
+      indicatorX.value = withSpring(
+        activeSegment === 'looms' ? 0 : segmentWidth,
+        {
+          damping: 20,
+          stiffness: 240,
+          mass: 0.8,
+        },
+      );
+    }, [activeSegment, indicatorX, segmentWidth]);
+
+    const handleBackIntercept = useCallback(() => {
       if (viewerTarget) {
         setViewerTarget(null);
         return true;
       }
-      onClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [isHigherModalOpen, onClose, viewerTarget, visible]);
+      return false;
+    }, [viewerTarget]);
 
-  useEffect(() => {
-    if (!visible || Platform.OS !== 'web') return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (isHigherModalOpen) return;
-      if (e.key === 'Escape') {
-        if (viewerTarget) {
-          setViewerTarget(null);
-        } else {
-          onClose();
+    const slidingIndicatorStyle = useAnimatedStyle(() => ({
+      width: segmentWidth,
+      transform: [{ translateX: indicatorX.value }],
+    }));
+
+    const profile = useMemo(
+      () =>
+        creatorHandle ? resolveCreatorProfile(creatorHandle, channelsData) : null,
+      [channelsData, creatorHandle],
+    );
+
+    const creatorLooms = useMemo(
+      () =>
+        creatorHandle
+          ? channelsData.filter((ch) => ch.architectHandle === creatorHandle)
+          : [],
+      [channelsData, creatorHandle],
+    );
+
+    const creatorDrops = useMemo(() => {
+      if (!creatorHandle) return [];
+      const results: Array<{
+        channel: CtaChannel;
+        drop: DropItem;
+        views: number;
+        sparks: number;
+        isSparked: boolean;
+      }> = [];
+
+      for (const ch of channelsData) {
+        for (const drop of ch.drops) {
+          if (drop.author.handle === creatorHandle) {
+            const isSparked = Boolean(sparkedMap[drop.id]);
+            results.push({
+              channel: ch,
+              drop,
+              isSparked,
+              sparks: drop.sparks + (isSparked ? 1 : 0),
+              views: computeDropViews(drop, isSparked),
+            });
+          }
         }
       }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [isHigherModalOpen, onClose, viewerTarget, visible]);
+      return results;
+    }, [channelsData, creatorHandle, sparkedMap]);
 
-  const modalAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: slideX.value }],
-  }));
-
-  const slidingIndicatorStyle = useAnimatedStyle(() => ({
-    width: segmentWidth,
-    transform: [{ translateX: indicatorX.value }],
-  }));
-
-  const profile = useMemo(
-    () =>
-      creatorHandle ? resolveCreatorProfile(creatorHandle, channelsData) : null,
-    [channelsData, creatorHandle],
-  );
-
-  const creatorLooms = useMemo(
-    () =>
-      creatorHandle
-        ? channelsData.filter((ch) => ch.architectHandle === creatorHandle)
-        : [],
-    [channelsData, creatorHandle],
-  );
-
-  const creatorDrops = useMemo(() => {
-    if (!creatorHandle) return [];
-    const results: Array<{
-      channel: CtaChannel;
-      drop: DropItem;
-      views: number;
-      sparks: number;
-      isSparked: boolean;
-    }> = [];
-
-    for (const ch of channelsData) {
-      for (const drop of ch.drops) {
-        if (drop.author.handle === creatorHandle) {
-          const isSparked = Boolean(sparkedMap[drop.id]);
-          results.push({
-            channel: ch,
-            drop,
-            isSparked,
-            sparks: drop.sparks + (isSparked ? 1 : 0),
-            views: computeDropViews(drop, isSparked),
-          });
-        }
+    // If creator only contributed Drops and has 0 Looms yet, default cleanly to Drops
+    useEffect(() => {
+      if (visible && propHandle && creatorLooms.length === 0 && creatorDrops.length > 0) {
+        setActiveSegment('drops');
       }
-    }
-    return results;
-  }, [channelsData, creatorHandle, sparkedMap]);
+    }, [creatorDrops.length, creatorLooms.length, propHandle, visible]);
 
-  // If creator only contributed Drops and has 0 Looms yet, default nicely or let Looms show empty + Drops switchable
-  useEffect(() => {
-    if (creatorHandle && creatorLooms.length === 0 && creatorDrops.length > 0) {
-      setActiveSegment('drops');
-    }
-  }, [creatorDrops.length, creatorHandle, creatorLooms.length]);
+    const creatorInsights = useMemo(
+      () =>
+        creatorHandle
+          ? computeCreatorInsights(creatorHandle, channelsData, sparkedMap)
+          : null,
+      [channelsData, creatorHandle, sparkedMap],
+    );
 
-  const creatorInsights = useMemo(
-    () =>
-      creatorHandle
-        ? computeCreatorInsights(creatorHandle, channelsData, sparkedMap)
-        : null,
-    [channelsData, creatorHandle, sparkedMap],
-  );
+    const viewerEntry = useMemo(() => {
+      if (!viewerTarget) return null;
+      const ch = channelsData.find((c) => c.id === viewerTarget.channelId);
+      if (!ch) return null;
+      const drop = ch.drops.find((d) => d.id === viewerTarget.dropId);
+      if (!drop) return null;
+      return { channel: ch, drop };
+    }, [channelsData, viewerTarget]);
 
-  const viewerEntry = useMemo(() => {
-    if (!viewerTarget) return null;
-    const ch = channelsData.find((c) => c.id === viewerTarget.channelId);
-    if (!ch) return null;
-    const drop = ch.drops.find((d) => d.id === viewerTarget.dropId);
-    if (!drop) return null;
-    return { channel: ch, drop };
-  }, [channelsData, viewerTarget]);
+    const tileWidth = Math.floor((width - 32 - 10) / 2);
 
-  if (!creatorHandle || !profile || !creatorInsights) return null;
-
-  const isFollowing = followedCreators.includes(creatorHandle);
-  const followersCount = profile.baseFollowersCount + (isFollowing ? 1 : 0);
-  const followersDisplay = formatCompactCount(followersCount);
-  const reachDisplay = formatCompactCount(creatorInsights.totalReach);
-  const tileWidth = Math.floor((width - 32 - 10) / 2);
-
-  return (
-    <Animated.View style={[styles.root, modalAnimStyle]}>
-      {/* Sticky Top Navigation Bar (← Back, @handle, Share) */}
-      <View
-        style={[
-          styles.topBar,
-          { paddingTop: Math.max(insets.top, 10) + 6 },
-        ]}
+    return (
+      <SmoothTransitionOverlay
+        visible={visible}
+        variant="push"
+        zIndex={zIndex}
+        isHigherModalOpen={isHigherModalOpen}
+        onBackIntercept={handleBackIntercept}
+        onBeginClose={() => setViewerTarget(null)}
+        onClose={onClose}
       >
-        <Pressable
-          onPress={() => {
-            triggerLightHaptic();
-            onClose();
-          }}
-          style={styles.iconBtn}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="Close creator profile"
-        >
+        {({ requestClose }) => {
+          if (!creatorHandle || !profile || !creatorInsights) return null;
+          const isFollowing = followedCreators.includes(creatorHandle);
+          const followersCount = profile.baseFollowersCount + (isFollowing ? 1 : 0);
+          const followersDisplay = formatCompactCount(followersCount);
+          const reachDisplay = formatCompactCount(creatorInsights.totalReach);
+
+          return (
+            <View style={styles.root}>
+              {/* Sticky Top Navigation Bar (← Back, @handle, Share) */}
+              <View
+                style={[
+                  styles.topBar,
+                  { paddingTop: Math.max(insets.top, 10) + 6 },
+                ]}
+              >
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    requestClose();
+                  }}
+                  style={styles.iconBtn}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close creator profile"
+                >
           <GlassSurface
             borderRadius={22}
             pointerEvents="none"
@@ -330,9 +317,12 @@ export const CreatorProfileModal: React.FC<CreatorProfileModalProps> = ({
                       </View>
                     )}
                   </View>
-                  <Text style={styles.handleLocation} numberOfLines={1}>
-                    {profile.handle} · {profile.city}
-                  </Text>
+                  <View style={styles.handleStreakRow}>
+                    <Text style={styles.handleLocation} numberOfLines={1}>
+                      {profile.handle} · {profile.city}
+                    </Text>
+                    <StreakFlame days={profile.streakDays ?? 0} compact />
+                  </View>
                 </View>
 
                 <FollowCreatorButton
@@ -611,6 +601,11 @@ export const CreatorProfileModal: React.FC<CreatorProfileModalProps> = ({
               onOpenReadingView?.(viewerEntry.channel, drop)
             }
             onOpenMediaPreview={onOpenMediaPreview}
+            onOpenComments={
+              onOpenComments
+                ? (drop) => onOpenComments(viewerEntry.channel, drop)
+                : undefined
+            }
           />
 
           <View
@@ -647,6 +642,7 @@ export const CreatorProfileModal: React.FC<CreatorProfileModalProps> = ({
             <View style={styles.iconBtn} pointerEvents="none" />
           </View>
 
+          {resolveDropContent(viewerEntry.drop).mediaType !== 'video' && (
           <RightMicroRail
             navHeight={Math.max(insets.bottom, 14) + 12}
             sparkCount={
@@ -654,11 +650,16 @@ export const CreatorProfileModal: React.FC<CreatorProfileModalProps> = ({
               (sparkedMap[viewerEntry.drop.id] ? 1 : 0)
             }
             isSparked={Boolean(sparkedMap[viewerEntry.drop.id])}
+            commentCount={viewerEntry.drop.comments?.length ?? 0}
             onToggleSpark={() =>
               onRequestSpark(viewerEntry.channel, viewerEntry.drop.id)
             }
+            onOpenComments={() =>
+              onOpenComments?.(viewerEntry.channel, viewerEntry.drop)
+            }
             onShareCta={() => onShareCta(viewerEntry.channel)}
           />
+          )}
 
           <View
             style={[
@@ -688,19 +689,19 @@ export const CreatorProfileModal: React.FC<CreatorProfileModalProps> = ({
           </View>
         </View>
       )}
-    </Animated.View>
-  );
-};
+            </View>
+          );
+        }}
+      </SmoothTransitionOverlay>
+    );
+  });
 
 const styles = StyleSheet.create({
   root: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    flex: 1,
+    width: '100%',
+    height: '100%',
     backgroundColor: COLORS.obsidian,
-    zIndex: 82,
   },
   topBar: {
     flexDirection: 'row',
@@ -802,6 +803,12 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 12.5,
     color: COLORS.zincMuted,
+  },
+  handleStreakRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minWidth: 0,
   },
   architectBadge: {
     paddingHorizontal: 7,

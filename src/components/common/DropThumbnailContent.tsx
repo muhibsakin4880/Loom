@@ -32,7 +32,7 @@ const DEFAULT_OBSIDIAN_GRADIENT: readonly [string, string, string] = [
  * Shared format-aware thumbnail renderer used by Discover Spotlight/Grid cards,
  * CTA Grid Destination tiles, Profile My Looms thumbnails, and Profile My Drops tiles.
  */
-export const DropThumbnailContent: React.FC<DropThumbnailContentProps> = ({
+export const DropThumbnailContent: React.FC<DropThumbnailContentProps> = React.memo(({
   drop,
   variant,
   reelBadgePosition = 'top-left',
@@ -300,7 +300,7 @@ export const DropThumbnailContent: React.FC<DropThumbnailContentProps> = ({
       )}
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   fill: {

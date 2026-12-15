@@ -25,7 +25,7 @@ interface FollowCreatorButtonProps {
  * - Default (`Follow`): solid crisp white pill (#FFFFFF) with Obsidian text (#09090B).
  * - Active (`Following`): subtle translucent dark glass pill with tiny checkmark.
  */
-export const FollowCreatorButton: React.FC<FollowCreatorButtonProps> = ({
+export const FollowCreatorButton: React.FC<FollowCreatorButtonProps> = React.memo(({
   isFollowing,
   size = 'md',
   onPress,
@@ -78,7 +78,7 @@ export const FollowCreatorButton: React.FC<FollowCreatorButtonProps> = ({
       </Pressable>
     </Animated.View>
   );
-};
+});
 
 interface TuneInLoomButtonProps {
   isTunedIn: boolean;
@@ -93,7 +93,7 @@ interface TuneInLoomButtonProps {
  * - Default (`Tune In`): dark glass with coral border, signal-wave icon & label.
  * - Active (`Tuned In`): glowing coral-tinted glass, live pulsing dot, signal-wave icon & crisp label.
  */
-export const TuneInLoomButton: React.FC<TuneInLoomButtonProps> = ({
+export const TuneInLoomButton: React.FC<TuneInLoomButtonProps> = React.memo(({
   isTunedIn,
   compact = false,
   countLabel,
@@ -174,7 +174,7 @@ export const TuneInLoomButton: React.FC<TuneInLoomButtonProps> = ({
       </Pressable>
     </Animated.View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   followBase: {

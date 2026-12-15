@@ -6,7 +6,6 @@ import React, {
   useState,
 } from 'react';
 import {
-  BackHandler,
   FlatList,
   LayoutChangeEvent,
   Platform,
@@ -17,12 +16,6 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import {
   CtaChannel,
@@ -33,6 +26,11 @@ import { COLORS, FONTS } from '../../theme/tokens';
 import { DropCanvasCard } from '../feed/DropCanvasCard';
 import { GlassSurface } from '../common/GlassSurface';
 import {
+  VideoPlaybackSnapshot,
+  VideoSyncSignal,
+} from '../common/InteractiveVideoPlayer';
+import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
+import {
   ArrowLeftIcon,
   CloseIcon,
   LockIcon,
@@ -41,11 +39,17 @@ import {
   PlusIcon,
   ShareIcon,
   SparkIcon,
+  ThreadIcon,
   TrashIcon,
 } from '../icons/LoomIcons';
 import { formatCompactCount } from '../../utils/format';
 import { resolveDropContent } from '../../utils/dropContent';
 import { getDropAccessRestrictionReason } from '../../utils/dropAccess';
+import {
+  getClosedPillLabel,
+  getLoomLimitState,
+} from '../../utils/urgency';
+import { FlashCountdownPill } from '../common/UrgencySurfaces';
 import { triggerLightHaptic, triggerMediumHaptic } from '../../utils/haptics';
 
 const FORMAT_TAGS: Record<DropKind, string> = {
@@ -79,19 +83,29 @@ interface ProfileDropViewerModalProps {
   onQuickFollowCreator: (handle: string) => void;
   onOpenParentGrid: (channel: CtaChannel) => void;
   onDeleteDrop: (channel: CtaChannel, drop: DropItem) => void;
+  closedLoomIds?: string[];
+  onCountdownExpire?: () => void;
+  onWindowClosedPress?: (channel: CtaChannel) => void;
   onRequestDrop: (channel: CtaChannel) => void;
   onFollowToDrop: (channel: CtaChannel) => void;
   onOpenAccessInfo: (channel: CtaChannel) => void;
   onOpenReadingView: (channel: CtaChannel, drop: DropItem) => void;
   onOpenMediaPreview: (drop: DropItem) => void;
+  onOpenComments?: (channel: CtaChannel, drop: DropItem) => void;
+  onOpenFullscreenVideo?: (
+    channel: CtaChannel,
+    drop: DropItem,
+    snapshot: VideoPlaybackSnapshot,
+  ) => void;
+  videoSyncSignal?: VideoSyncSignal | null;
 }
 
 const DOCK_RESERVED_HEIGHT = 96;
 
 export const ProfileDropViewerModal: React.FC<
   ProfileDropViewerModalProps
-> = ({
-  entry,
+> = React.memo(({
+  entry: propEntry,
   insets,
   sparkedMap,
   isMuted,
@@ -106,24 +120,34 @@ export const ProfileDropViewerModal: React.FC<
   onQuickFollowCreator,
   onOpenParentGrid,
   onDeleteDrop,
+  closedLoomIds,
+  onCountdownExpire,
+  onWindowClosedPress,
   onRequestDrop,
   onFollowToDrop,
   onOpenAccessInfo,
   onOpenReadingView,
   onOpenMediaPreview,
+  onOpenComments,
+  onOpenFullscreenVideo,
+  videoSyncSignal = null,
 }) => {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [viewportHeight, setViewportHeight] = useState(windowHeight);
-  const [activeIndex, setActiveIndex] = useState(entry?.initialIndex ?? 0);
+  const [activeIndex, setActiveIndex] = useState(propEntry?.initialIndex ?? 0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isScrubbingVideo, setIsScrubbingVideo] = useState(false);
 
   const draggingRef = useRef(false);
   const flatListRef = useRef<FlatList<DropItem>>(null);
+  const cachedEntryRef = useRef<CollectionViewerEntry | null>(null);
+  if (propEntry) {
+    cachedEntryRef.current = propEntry;
+  }
+  const entry = propEntry ?? cachedEntryRef.current;
 
-  const fadeOpacity = useSharedValue(0);
-  const visible = entry !== null;
+  const visible = propEntry !== null;
 
   const viewabilityConfig = useRef({
     viewAreaCoveragePercentThreshold: 80,
@@ -138,59 +162,31 @@ export const ProfileDropViewerModal: React.FC<
   );
 
   useEffect(() => {
-    setActiveIndex(entry?.initialIndex ?? 0);
-    setMenuOpen(false);
-    setConfirmDelete(false);
-    setIsScrubbingVideo(false);
-    fadeOpacity.value = withTiming(visible ? 1 : 0, {
-      duration: visible ? 200 : 150,
-      easing: Easing.out(Easing.quad),
-    });
+    if (visible && propEntry) {
+      setActiveIndex(propEntry.initialIndex ?? 0);
+      setMenuOpen(false);
+      setConfirmDelete(false);
+      setIsScrubbingVideo(false);
+    }
   }, [
-    entry?.channel.id,
-    entry?.drops[0]?.id,
-    entry?.initialIndex,
-    fadeOpacity,
+    propEntry,
+    propEntry?.channel.id,
+    propEntry?.drops[0]?.id,
+    propEntry?.initialIndex,
     visible,
   ]);
 
-  useEffect(() => {
-    if (!visible) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (confirmDelete) {
-        setConfirmDelete(false);
-        return true;
-      }
-      if (menuOpen) {
-        setMenuOpen(false);
-        return true;
-      }
-      onClose();
+  const handleBackIntercept = useCallback(() => {
+    if (confirmDelete) {
+      setConfirmDelete(false);
       return true;
-    });
-    return () => sub.remove();
-  }, [confirmDelete, menuOpen, onClose, visible]);
-
-  useEffect(() => {
-    if (!visible || Platform.OS !== 'web') return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (confirmDelete) {
-          setConfirmDelete(false);
-        } else if (menuOpen) {
-          setMenuOpen(false);
-        } else {
-          onClose();
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [confirmDelete, menuOpen, onClose, visible]);
-
-  const animStyle = useAnimatedStyle(() => ({
-    opacity: fadeOpacity.value,
-  }));
+    }
+    if (menuOpen) {
+      setMenuOpen(false);
+      return true;
+    }
+    return false;
+  }, [confirmDelete, menuOpen]);
 
   const handleLayout = useCallback((e: LayoutChangeEvent) => {
     const measured = e.nativeEvent.layout.height;
@@ -214,6 +210,9 @@ export const ProfileDropViewerModal: React.FC<
   }, []);
 
   const activeDrop = entry?.drops[activeIndex] ?? entry?.drops[0] ?? null;
+  const isActiveDropVideo = activeDrop
+    ? resolveDropContent(activeDrop).mediaType === 'video'
+    : false;
   const isOwnDrop = Boolean(
     activeDrop && currentUserHandle && activeDrop.author.handle === currentUserHandle,
   );
@@ -237,71 +236,120 @@ export const ProfileDropViewerModal: React.FC<
     };
   }, [activeDrop]);
 
-  if (!entry || !activeDrop || !dockContent) return null;
-
-  const { channel, drops } = entry;
-  const eligibility = getDropAccessRestrictionReason(
-    channel,
-    currentUserHandle,
-    followedCreators,
-  );
   const isCompactWidth = windowWidth < 375;
 
   return (
-    <Animated.View style={styles.root} pointerEvents="box-none">
-      <Animated.View style={[styles.fill, animStyle]} pointerEvents="box-none">
-        <FlatList<DropItem>
-          ref={flatListRef}
-          key={`${channel.id}-${entry.drops.length}-${entry.initialIndex}-${Math.round(viewportHeight)}`}
-          data={drops}
-          keyExtractor={(item) => item.id}
-          initialScrollIndex={entry.initialIndex}
-          getItemLayout={getItemLayout}
-          pagingEnabled
-          decelerationRate="fast"
-          showsVerticalScrollIndicator={false}
-          onLayout={handleLayout}
-          onViewableItemsChanged={onViewableItemsChanged.current}
-          viewabilityConfig={viewabilityConfig.current}
-          onScrollBeginDrag={() => {
-            draggingRef.current = true;
-          }}
-          onScrollEndDrag={() => {
-            requestAnimationFrame(() => {
-              draggingRef.current = false;
-            });
-          }}
-          onMomentumScrollEnd={() => {
-            draggingRef.current = false;
-          }}
-          scrollEnabled={!menuOpen && !isScrubbingVideo}
-          renderItem={({ item, index }) => (
-            <View style={[styles.slideOuter, { height: viewportHeight }]}>
-              <View style={[styles.slideFrame, { height: viewportHeight }]}>
-                <DropCanvasCard
-                  drop={item}
-                  width={windowWidth - 12}
-                  height={viewportHeight}
-                  insets={insets}
-                  navHeight={DOCK_RESERVED_HEIGHT}
-                  isCollectionViewer
-                  isActive={
-                    index === activeIndex && !menuOpen && !isPlaybackBlocked
-                  }
-                  isMuted={isMuted}
-                  onToggleMute={onToggleMute}
-                  shouldSuppressTap={suppressTap}
-                  onScrubStateChange={setIsScrubbingVideo}
-                  isAuthorFollowing={followedCreators.includes(item.author.handle)}
-                  currentUserHandle={currentUserHandle}
-                  onOpenCreatorProfile={onOpenCreatorProfile}
-                  onQuickFollowCreator={onQuickFollowCreator}
-                  onOpenReadingView={(drop) => onOpenReadingView(channel, drop)}
-                  onOpenMediaPreview={onOpenMediaPreview}
-                />
+    <SmoothTransitionOverlay
+      visible={visible}
+      variant="push"
+      zIndex={78}
+      isHigherModalOpen={isPlaybackBlocked}
+      onBackIntercept={handleBackIntercept}
+      onClose={onClose}
+    >
+      {({ requestClose, isClosing }) => {
+        if (!entry || !activeDrop || !dockContent) return null;
+        const { channel, drops } = entry;
+        const isWindowClosed =
+          getLoomLimitState(channel).isClosed ||
+          closedLoomIds?.includes(channel.id) === true;
+        const eligibility = getDropAccessRestrictionReason(
+          channel,
+          currentUserHandle,
+          followedCreators,
+        );
+
+        return (
+          <View style={styles.root} pointerEvents="box-none">
+            <View style={styles.fill} pointerEvents="box-none">
+              <FlatList<DropItem>
+                ref={flatListRef}
+                key={`${channel.id}-${entry.drops.length}-${entry.initialIndex}-${Math.round(viewportHeight)}`}
+                data={drops}
+                keyExtractor={(item) => item.id}
+                initialScrollIndex={entry.initialIndex}
+                getItemLayout={getItemLayout}
+                pagingEnabled
+                decelerationRate="fast"
+                initialNumToRender={3}
+                maxToRenderPerBatch={3}
+                windowSize={5}
+                removeClippedSubviews={Platform.OS !== 'web'}
+                showsVerticalScrollIndicator={false}
+                onLayout={handleLayout}
+                onViewableItemsChanged={onViewableItemsChanged.current}
+                viewabilityConfig={viewabilityConfig.current}
+                onScrollBeginDrag={() => {
+                  draggingRef.current = true;
+                }}
+                onScrollEndDrag={() => {
+                  requestAnimationFrame(() => {
+                    draggingRef.current = false;
+                  });
+                }}
+                onMomentumScrollEnd={() => {
+                  draggingRef.current = false;
+                }}
+                scrollEnabled={!menuOpen && !isScrubbingVideo && !isClosing}
+                extraData={{
+                  activeIndex,
+                  menuOpen,
+                  isPlaybackBlocked,
+                  isClosing,
+                  isScrubbingVideo,
+                  sparkedMap,
+                  videoSyncSignal,
+                }}
+                renderItem={({ item, index }) => {
+                  const itemSparked = Boolean(sparkedMap[item.id]);
+                  const itemSparkCount = item.sparks + (itemSparked ? 1 : 0);
+                  return (
+                    <View style={[styles.slideOuter, { height: viewportHeight }]}>
+                      <View style={[styles.slideFrame, { height: viewportHeight }]}>
+                        <DropCanvasCard
+                          drop={item}
+                          width={windowWidth - 12}
+                          height={viewportHeight}
+                          insets={insets}
+                          navHeight={DOCK_RESERVED_HEIGHT}
+                          isCollectionViewer
+                          isActive={
+                            index === activeIndex &&
+                            !menuOpen &&
+                            !isPlaybackBlocked &&
+                            !isClosing
+                          }
+                          isMuted={isMuted}
+                          onToggleMute={onToggleMute}
+                          shouldSuppressTap={suppressTap}
+                          onScrubStateChange={setIsScrubbingVideo}
+                          isAuthorFollowing={followedCreators.includes(item.author.handle)}
+                          currentUserHandle={currentUserHandle}
+                          sparkCount={itemSparkCount}
+                          isSparked={itemSparked}
+                          onToggleSpark={() => onRequestSpark(channel, item.id)}
+                          onOpenDropMenu={() => {
+                            triggerLightHaptic();
+                            setMenuOpen(true);
+                          }}
+                          onOpenFullscreenVideo={
+                            onOpenFullscreenVideo
+                              ? (drop, snap) => onOpenFullscreenVideo(channel, drop, snap)
+                              : undefined
+                          }
+                          videoSyncSignal={videoSyncSignal}
+                    onOpenCreatorProfile={onOpenCreatorProfile}
+                    onQuickFollowCreator={onQuickFollowCreator}
+                    onOpenReadingView={(drop) => onOpenReadingView(channel, drop)}
+                    onOpenMediaPreview={onOpenMediaPreview}
+                    onOpenComments={
+                      onOpenComments ? (drop) => onOpenComments(channel, drop) : undefined
+                    }
+                  />
+                </View>
               </View>
-            </View>
-          )}
+            );
+          }}
         />
 
         {/* Minimal Collection Header — no Home tabs, no segment lines */}
@@ -327,7 +375,7 @@ export const ProfileDropViewerModal: React.FC<
             <Pressable
               onPress={() => {
                 triggerLightHaptic();
-                onClose();
+                requestClose();
               }}
               style={styles.circleBtn}
               accessibilityRole="button"
@@ -374,61 +422,101 @@ export const ProfileDropViewerModal: React.FC<
               </GlassSurface>
             </Pressable>
           </View>
-        </View>
 
-        {/* Compact focused micro-rail */}
-        <View
-          style={[
-            styles.rail,
-            { bottom: DOCK_RESERVED_HEIGHT + Math.max(insets.bottom, 12) + 22 },
-          ]}
-          pointerEvents="box-none"
-        >
-          <Pressable
-            onPress={() => onRequestSpark(channel, activeDrop.id)}
-            hitSlop={8}
-            style={styles.railAction}
-            accessibilityRole="button"
-            accessibilityLabel={`Spark drop, ${liveSparks} sparks`}
-          >
-            <GlassSurface
-              borderRadius={24}
-              pointerEvents="none"
-              style={[
-                styles.railGlass,
-                sparkedMap[activeDrop.id] && styles.railGlassActive,
-              ]}
-            >
-              <SparkIcon
-                size={20}
-                color={sparkedMap[activeDrop.id] ? COLORS.coral : COLORS.white}
-                filled={Boolean(sparkedMap[activeDrop.id])}
+          {(channel.isFlash || channel.maxDrops != null) && (
+            <View style={styles.viewerCountdownSlot}>
+              <FlashCountdownPill
+                channel={channel}
+                compact
+                onExpire={onCountdownExpire}
               />
-            </GlassSurface>
-            <Text style={styles.railCount}>
-              {formatCompactCount(liveSparks)}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => {
-              triggerLightHaptic();
-              setMenuOpen(true);
-            }}
-            hitSlop={8}
-            style={styles.railAction}
-            accessibilityRole="button"
-            accessibilityLabel="Drop actions menu"
-          >
-            <GlassSurface
-              borderRadius={24}
-              pointerEvents="none"
-              style={styles.railGlass}
-            >
-              <MoreHorizontalIcon size={19} color={COLORS.white} />
-            </GlassSurface>
-          </Pressable>
+            </View>
+          )}
         </View>
+
+        {/* Compact focused micro-rail (hidden on Video Drops, preserved for Reels/Photos/Text) */}
+        {!isActiveDropVideo && (
+          <View
+            style={[
+              styles.rail,
+              { bottom: DOCK_RESERVED_HEIGHT + Math.max(insets.bottom, 12) + 22 },
+            ]}
+            pointerEvents="box-none"
+          >
+            <Pressable
+              onPress={() => onRequestSpark(channel, activeDrop.id)}
+              hitSlop={8}
+              style={styles.railAction}
+              accessibilityRole="button"
+              accessibilityLabel={`Spark drop, ${liveSparks} sparks`}
+            >
+              <GlassSurface
+                borderRadius={24}
+                pointerEvents="none"
+                style={[
+                  styles.railGlass,
+                  sparkedMap[activeDrop.id] && styles.railGlassActive,
+                ]}
+              >
+                <SparkIcon
+                  size={20}
+                  color={sparkedMap[activeDrop.id] ? COLORS.coral : COLORS.white}
+                  filled={Boolean(sparkedMap[activeDrop.id])}
+                />
+              </GlassSurface>
+              <Text style={styles.railCount}>
+                {formatCompactCount(liveSparks)}
+              </Text>
+            </Pressable>
+
+            {onOpenComments && (
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  onOpenComments(channel, activeDrop);
+                }}
+                hitSlop={8}
+                style={styles.railAction}
+                accessibilityRole="button"
+                accessibilityLabel={`Open comments, ${activeDrop.comments?.length ?? 0} ${(activeDrop.comments?.length ?? 0) === 1 ? 'comment' : 'comments'}`}
+              >
+                <GlassSurface
+                  borderRadius={24}
+                  pointerEvents="none"
+                  style={styles.railGlass}
+                >
+                  <View style={styles.railIconWithDot} pointerEvents="none">
+                    <ThreadIcon size={19} color={COLORS.white} />
+                  </View>
+                </GlassSurface>
+                <Text style={styles.railCount}>
+                  {(activeDrop.comments?.length ?? 0) >= 1000
+                    ? formatCompactCount(activeDrop.comments?.length ?? 0)
+                    : String(activeDrop.comments?.length ?? 0)}
+                </Text>
+              </Pressable>
+            )}
+
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                setMenuOpen(true);
+              }}
+              hitSlop={8}
+              style={styles.railAction}
+              accessibilityRole="button"
+              accessibilityLabel="Drop actions menu"
+            >
+              <GlassSurface
+                borderRadius={24}
+                pointerEvents="none"
+                style={styles.railGlass}
+              >
+                <MoreHorizontalIcon size={19} color={COLORS.white} />
+              </GlassSurface>
+            </Pressable>
+          </View>
+        )}
 
         {/* Slim focused bottom dock — no Bottom Nav, no big Explore pill */}
         <View
@@ -484,7 +572,36 @@ export const ProfileDropViewerModal: React.FC<
             </View>
 
             <View style={styles.dockActions}>
-              {eligibility === 'eligible' ? (
+              {isWindowClosed ? (
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    onWindowClosedPress?.(channel);
+                  }}
+                  style={({ pressed }) => [
+                    styles.addDropBtn,
+                    styles.windowClosedDockBtn,
+                    isCompactWidth && styles.dockPillCompact,
+                    pressed && styles.pressedSoft,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Window closed — browse the archive"
+                >
+                  <LockIcon size={12} color={COLORS.zincMuted} />
+                  <Text
+                    style={[
+                      styles.windowClosedDockText,
+                      getClosedPillLabel(channel).length > 18 &&
+                        styles.windowClosedDockTextCompact,
+                    ]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.86}
+                  >
+                    {getClosedPillLabel(channel)}
+                  </Text>
+                </Pressable>
+              ) : eligibility === 'eligible' ? (
                 <Pressable
                   onPress={() => {
                     triggerLightHaptic();
@@ -679,20 +796,20 @@ export const ProfileDropViewerModal: React.FC<
             </View>
           </View>
         )}
-      </Animated.View>
-    </Animated.View>
+            </View>
+          </View>
+        );
+      }}
+    </SmoothTransitionOverlay>
   );
-};
+});
 
 const styles = StyleSheet.create({
   root: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    flex: 1,
+    width: '100%',
+    height: '100%',
     backgroundColor: COLORS.obsidian,
-    zIndex: 78,
   },
   fill: {
     flex: 1,
@@ -758,6 +875,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(18, 18, 22, 0.74)',
     borderColor: 'rgba(255, 255, 255, 0.10)',
   },
+  viewerCountdownSlot: {
+    alignItems: 'center',
+    marginTop: 9,
+  },
   liveDot: {
     width: 6,
     height: 6,
@@ -802,6 +923,20 @@ const styles = StyleSheet.create({
   railGlassActive: {
     backgroundColor: 'rgba(255, 79, 43, 0.18)',
     borderColor: COLORS.coralBorder,
+  },
+  railIconWithDot: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  commentDot: {
+    position: 'absolute',
+    top: -1,
+    right: -2,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: COLORS.coral,
   },
   railCount: {
     fontFamily: FONTS.bold,
@@ -892,6 +1027,22 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.coral,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  windowClosedDockBtn: {
+    flexDirection: 'row',
+    gap: 7,
+    backgroundColor: COLORS.glassMuted,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.10)',
+  },
+  windowClosedDockText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 12,
+    color: COLORS.zincMuted,
+  },
+  windowClosedDockTextCompact: {
+    fontSize: 10.5,
+    letterSpacing: 0.1,
   },
   dockPillCompact: {
     paddingHorizontal: 11,

@@ -9,6 +9,25 @@ interface IconProps {
 }
 
 /**
+ * Minimal monochrome coral Flame for Hard Streak day counts.
+ */
+export const FlameIcon: React.FC<IconProps> = ({
+  size = 14,
+  color = COLORS.coral,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M12.9 2.3c.6 3.3-1.3 4.8-2.6 6.3-1.2 1.4-1.8 2.6-1.8 4 0 2.7 2.2 4.9 4.9 4.9s4.9-2.2 4.9-4.9c0-2.3-1.2-4.1-2.8-5.7.2 1.7-.5 2.9-1.5 3.4.3-3.1-1.1-5.7-3.1-8Z"
+      fill={color}
+    />
+    <Path
+      d="M12 13.6c.1 1.2-.8 1.9-1.2 2.5-.3.5-.5 1-.5 1.5 0 1.3 1 2.3 2.3 2.3s2.3-1 2.3-2.3c0-1.1-.6-2-1.4-2.7.1.8-.3 1.4-.8 1.7.1-1.2-.3-2.2-.7-3Z"
+      fill="rgba(255,255,255,0.32)"
+    />
+  </Svg>
+);
+
+/**
  * Energetic geometric Spark / Bolt icon for Zone C Upvote control
  */
 export const SparkIcon: React.FC<IconProps> = ({
@@ -734,6 +753,122 @@ export const VerticalReelIcon: React.FC<IconProps> = ({
       fill={color}
       stroke={color}
       strokeWidth={1.1}
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const FullscreenExpandIcon: React.FC<IconProps> = ({
+  size = 18,
+  color = COLORS.white,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M4.5 9V5.5C4.5 4.95 4.95 4.5 5.5 4.5H9M15 4.5H18.5C19.05 4.5 19.5 4.95 19.5 5.5V9M19.5 15V18.5C19.5 19.05 19.05 19.5 18.5 19.5H15M9 19.5H5.5C4.95 19.5 4.5 19.05 4.5 18.5V15"
+      stroke={color}
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const FullscreenShrinkIcon: React.FC<IconProps> = ({
+  size = 18,
+  color = COLORS.white,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M9 4.5V8.5C9 9.05 8.55 9.5 8 9.5H4.5M15 4.5V8.5C15 9.05 15.45 9.5 16 9.5H19.5M4.5 14.5H8C8.55 14.5 9 14.95 9 15.5V19.5M19.5 14.5H16C15.45 14.5 15 14.95 15 15.5V19.5"
+      stroke={color}
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const ClockIcon: React.FC<IconProps> = ({
+  size = 16,
+  color = COLORS.zincMuted,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Circle cx={12} cy={12} r={8.5} stroke={color} strokeWidth={1.8} />
+    <Path
+      d="M12 7.5V12L15 13.8"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const RefreshIcon: React.FC<IconProps> = ({
+  size = 15,
+  color = COLORS.zincMuted,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M20 11A8.1 8.1 0 0 0 4.5 9M4 5V9H8"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <Path
+      d="M4 13A8.1 8.1 0 0 0 19.5 15M20 19V15H16"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+/**
+ * Clean minimal monochrome Thread / Reply icon (zero cartoon clutter)
+ */
+export const ThreadIcon: React.FC<IconProps> = ({
+  size = 20,
+  color = COLORS.white,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M12 3.8C7.14 3.8 3.2 7.36 3.2 11.75C3.2 13.58 3.89 15.26 5.05 16.6L3.9 20.1L7.8 18.88C9.07 19.41 10.5 19.7 12 19.7C16.86 19.7 20.8 16.14 20.8 11.75C20.8 7.36 16.86 3.8 12 3.8Z"
+      stroke={color}
+      strokeWidth={1.85}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const SendArrowIcon: React.FC<IconProps> = ({
+  size = 17,
+  color = COLORS.white,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M12 19V5.5M12 5.5L6.5 11M12 5.5L17.5 11"
+      stroke={color}
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const ChevronLeftIcon: React.FC<IconProps> = ({
+  size = 18,
+  color = COLORS.white,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M14.5 6.5L9 12L14.5 17.5"
+      stroke={color}
+      strokeWidth={2.1}
+      strokeLinecap="round"
       strokeLinejoin="round"
     />
   </Svg>

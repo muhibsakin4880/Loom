@@ -1,7 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import {
-  BackHandler,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,13 +13,13 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
-  withTiming,
 } from 'react-native-reanimated';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import { CtaChannel } from '../../types/loom';
 import { COLORS, FONTS } from '../../theme/tokens';
 import { resolveCreatorProfile } from '../../data/creatorProfiles';
 import { TuneInLoomButton } from '../common/RelationshipControls';
+import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
 import {
   ChevronRightIcon,
   CloseIcon,
@@ -45,155 +43,131 @@ interface DropAccessInfoSheetProps {
   onFollowToDrop: (channel: CtaChannel) => void;
 }
 
-export const DropAccessInfoSheet: React.FC<DropAccessInfoSheetProps> = ({
-  channel,
-  channelsData,
-  insets,
-  isTunedIn,
-  followedCreators,
-  currentUserHandle,
-  isHigherModalOpen,
-  onClose,
-  onOpenCreatorProfile,
-  onToggleTuneIn,
-  onFollowToDrop,
-}) => {
-  const { height } = useWindowDimensions();
-  const translateY = useSharedValue(480);
-  const backdropOpacity = useSharedValue(0);
-
-  const visible = channel !== null;
-
-  useEffect(() => {
-    if (visible) {
-      backdropOpacity.value = withTiming(1, { duration: 190 });
-      translateY.value = withSpring(0, {
-        damping: 22,
-        stiffness: 260,
-        mass: 0.82,
-      });
-    } else {
-      backdropOpacity.value = withTiming(0, { duration: 150 });
-      translateY.value = withTiming(480, { duration: 170 });
-    }
-  }, [backdropOpacity, channel?.id, translateY, visible]);
-
-  useEffect(() => {
-    if (!visible || isHigherModalOpen) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [isHigherModalOpen, onClose, visible]);
-
-  useEffect(() => {
-    if (!visible || isHigherModalOpen || Platform.OS !== 'web') return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isHigherModalOpen, onClose, visible]);
-
-  const panGesture = Gesture.Pan()
-    .enabled(visible && !isHigherModalOpen)
-    .activeOffsetY([6, 6])
-    .onUpdate((e) => {
-      translateY.value =
-        e.translationY > 0 ? e.translationY : e.translationY * 0.12;
-    })
-    .onEnd((e) => {
-      if (e.translationY > 75 || e.velocityY > 540) {
-        translateY.value = withTiming(480, { duration: 170 }, (finished) => {
-          if (finished) runOnJS(onClose)();
-        });
-      } else {
-        translateY.value = withSpring(0, { damping: 20, stiffness: 260 });
-      }
-    });
-
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
-  }));
-
-  const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-  }));
-
-  if (!channel) return null;
-
-  const accessMode = getChannelDropAccess(channel);
-  const architectProfile = resolveCreatorProfile(
-    channel.architectHandle,
+export const DropAccessInfoSheet: React.FC<DropAccessInfoSheetProps> =
+  React.memo(({
+    channel: propChannel,
     channelsData,
-  );
-  const allowedHandles = channel.allowedDroppers ?? [];
-  const isArchitect =
-    Boolean(currentUserHandle) && channel.architectHandle === currentUserHandle;
-  const isFollowingArchitect =
-    Boolean(currentUserHandle) &&
-    followedCreators.includes(channel.architectHandle);
+    insets,
+    isTunedIn,
+    followedCreators,
+    currentUserHandle,
+    isHigherModalOpen,
+    onClose,
+    onOpenCreatorProfile,
+    onToggleTuneIn,
+    onFollowToDrop,
+  }) => {
+    const { height } = useWindowDimensions();
+    const dragY = useSharedValue(0);
+    const requestCloseRef = useRef<() => void>(onClose);
+    const cachedChannelRef = useRef<CtaChannel | null>(null);
+    if (propChannel) cachedChannelRef.current = propChannel;
+    const channel = propChannel ?? cachedChannelRef.current;
 
-  return (
-    <View style={styles.overlayRoot} pointerEvents="box-none">
-      <Animated.View style={[styles.backdrop, backdropStyle]}>
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={onClose}
-          accessibilityLabel="Close drop access details"
-        />
-      </Animated.View>
+    const visible = propChannel !== null;
 
-      <GestureDetector gesture={panGesture}>
-        <Animated.View
-          style={[
-            styles.sheet,
-            {
-              maxHeight: Math.min(height * 0.72, 520),
-              paddingBottom: Math.max(insets.bottom, 16) + 10,
-            },
-            sheetStyle,
-          ]}
-        >
-          <View style={styles.handleBar} />
+    useEffect(() => {
+      if (visible) {
+        dragY.value = 0;
+      }
+    }, [dragY, propChannel?.id, visible]);
 
-          {/* Header */}
-          <View style={styles.headerRow}>
-            <View style={styles.headerLeft}>
-              <View style={styles.iconCircle}>
-                {accessMode === 'followers' ? (
-                  <UsersIcon size={17} color={COLORS.coralGlow} />
-                ) : (
-                  <LockIcon size={16} color={COLORS.coralGlow} />
-                )}
-              </View>
-              <View style={styles.headerMeta}>
-                <Text style={styles.title}>
-                  {accessMode === 'followers'
-                    ? 'Followers only'
-                    : 'Invite-only drops'}
-                </Text>
-                <Text style={styles.subtitle}>
-                  {accessMode === 'followers'
-                    ? `Only followers of ${channel.architectHandle} can drop here.`
-                    : `Only ${channel.architectHandle} and selected droppers can contribute. Viewing & Tuning In stay open to everyone.`}
-                </Text>
-              </View>
-            </View>
+    const triggerClose = useCallback(() => {
+      triggerLightHaptic();
+      requestCloseRef.current();
+    }, []);
 
-            <Pressable
-              onPress={() => {
-                triggerLightHaptic();
-                onClose();
-              }}
-              style={styles.closeBtn}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Close access info sheet"
-            >
+    const panGesture = Gesture.Pan()
+      .enabled(visible && !isHigherModalOpen)
+      .activeOffsetY([6, 6])
+      .onUpdate((e) => {
+        dragY.value =
+          e.translationY > 0 ? e.translationY : e.translationY * 0.12;
+      })
+      .onEnd((e) => {
+        if (e.translationY > 75 || e.velocityY > 540) {
+          runOnJS(triggerClose)();
+        } else {
+          dragY.value = withSpring(0, { damping: 20, stiffness: 260 });
+        }
+      });
+
+    const sheetStyle = useAnimatedStyle(() => ({
+      transform: [{ translateY: dragY.value }],
+    }));
+
+    return (
+      <SmoothTransitionOverlay
+        visible={visible}
+        variant="sheet"
+        alignContent="bottom"
+        zIndex={80}
+        backdropColor="rgba(0, 0, 0, 0.72)"
+        isHigherModalOpen={isHigherModalOpen}
+        onClose={onClose}
+      >
+        {({ requestClose }) => {
+          requestCloseRef.current = requestClose;
+          if (!channel) return null;
+
+          const accessMode = getChannelDropAccess(channel);
+          const architectProfile = resolveCreatorProfile(
+            channel.architectHandle,
+            channelsData,
+          );
+          const allowedHandles = channel.allowedDroppers ?? [];
+          const isArchitect =
+            Boolean(currentUserHandle) &&
+            channel.architectHandle === currentUserHandle;
+          const isFollowingArchitect =
+            Boolean(currentUserHandle) &&
+            followedCreators.includes(channel.architectHandle);
+
+          return (
+            <GestureDetector gesture={panGesture}>
+              <Animated.View
+                style={[
+                  styles.sheet,
+                  {
+                    maxHeight: Math.min(height * 0.72, 520),
+                    paddingBottom: Math.max(insets.bottom, 16) + 10,
+                  },
+                  sheetStyle,
+                ]}
+              >
+                <View style={styles.handleBar} />
+
+                {/* Header */}
+                <View style={styles.headerRow}>
+                  <View style={styles.headerLeft}>
+                    <View style={styles.iconCircle}>
+                      {accessMode === 'followers' ? (
+                        <UsersIcon size={17} color={COLORS.coralGlow} />
+                      ) : (
+                        <LockIcon size={16} color={COLORS.coralGlow} />
+                      )}
+                    </View>
+                    <View style={styles.headerMeta}>
+                      <Text style={styles.title}>
+                        {accessMode === 'followers'
+                          ? 'Followers only'
+                          : 'Invite-only drops'}
+                      </Text>
+                      <Text style={styles.subtitle}>
+                        {accessMode === 'followers'
+                          ? `Only followers of ${channel.architectHandle} can drop here.`
+                          : `Only ${channel.architectHandle} and selected droppers can contribute. Viewing & Tuning In stay open to everyone.`}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Pressable
+                    onPress={triggerClose}
+                    style={styles.closeBtn}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close access info sheet"
+                  >
               <CloseIcon size={18} color={COLORS.zincLight} />
             </Pressable>
           </View>
@@ -330,28 +304,13 @@ export const DropAccessInfoSheet: React.FC<DropAccessInfoSheetProps> = ({
           </View>
         </Animated.View>
       </GestureDetector>
-    </View>
-  );
-};
+          );
+        }}
+      </SmoothTransitionOverlay>
+    );
+  });
 
 const styles = StyleSheet.create({
-  overlayRoot: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    justifyContent: 'flex-end',
-    zIndex: 80,
-  },
-  backdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
-  },
   sheet: {
     backgroundColor: '#121216',
     borderTopLeftRadius: 24,

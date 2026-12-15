@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  BackHandler,
   Pressable,
   StyleSheet,
   Text,
@@ -12,11 +11,11 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
-  withTiming,
 } from 'react-native-reanimated';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import { CtaChannel } from '../../types/loom';
 import { COLORS, FONTS } from '../../theme/tokens';
+import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
 import {
   CloseIcon,
   LinkIcon,
@@ -40,118 +39,107 @@ interface LoomCardActionSheetProps {
   onConfirmDelete: (channel: CtaChannel) => void;
 }
 
-export const LoomCardActionSheet: React.FC<LoomCardActionSheetProps> = ({
-  channel,
-  insets,
-  onClose,
-  onOpenGrid,
-  onCopyInvite,
-  onEditDropAccess,
-  onConfirmDelete,
-}) => {
-  const [confirmDelete, setConfirmDelete] = useState(false);
+export const LoomCardActionSheet: React.FC<LoomCardActionSheetProps> =
+  React.memo(({
+    channel: propChannel,
+    insets,
+    onClose,
+    onOpenGrid,
+    onCopyInvite,
+    onEditDropAccess,
+    onConfirmDelete,
+  }) => {
+    const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const translateY = useSharedValue(380);
-  const backdropOpacity = useSharedValue(0);
+    const dragY = useSharedValue(0);
+    const requestCloseRef = useRef<() => void>(onClose);
+    const cachedChannelRef = useRef<CtaChannel | null>(null);
+    if (propChannel) cachedChannelRef.current = propChannel;
+    const channel = propChannel ?? cachedChannelRef.current;
 
-  const visible = channel !== null;
+    const visible = propChannel !== null;
 
-  useEffect(() => {
-    setConfirmDelete(false);
-    if (visible) {
-      backdropOpacity.value = withTiming(1, { duration: 190 });
-      translateY.value = withSpring(0, {
-        damping: 22,
-        stiffness: 260,
-        mass: 0.82,
-      });
-    } else {
-      backdropOpacity.value = withTiming(0, { duration: 150 });
-      translateY.value = withTiming(380, { duration: 170 });
-    }
-  }, [backdropOpacity, channel?.id, translateY, visible]);
+    useEffect(() => {
+      if (visible) {
+        setConfirmDelete(false);
+        dragY.value = 0;
+      }
+    }, [dragY, propChannel?.id, visible]);
 
-  useEffect(() => {
-    if (!visible) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+    const handleBackIntercept = useCallback(() => {
       if (confirmDelete) {
         setConfirmDelete(false);
         return true;
       }
-      onClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [confirmDelete, onClose, visible]);
+      return false;
+    }, [confirmDelete]);
 
-  const panGesture = Gesture.Pan()
-    .activeOffsetY([6, 6])
-    .onUpdate((e) => {
-      translateY.value =
-        e.translationY > 0 ? e.translationY : e.translationY * 0.12;
-    })
-    .onEnd((e) => {
-      if (e.translationY > 70 || e.velocityY > 520) {
-        translateY.value = withTiming(380, { duration: 170 }, (finished) => {
-          if (finished) runOnJS(onClose)();
-        });
-      } else {
-        translateY.value = withSpring(0, { damping: 20, stiffness: 260 });
-      }
-    });
+    const triggerClose = useCallback(() => {
+      triggerLightHaptic();
+      requestCloseRef.current();
+    }, []);
 
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
-  }));
+    const panGesture = Gesture.Pan()
+      .activeOffsetY([6, 6])
+      .onUpdate((e) => {
+        dragY.value =
+          e.translationY > 0 ? e.translationY : e.translationY * 0.12;
+      })
+      .onEnd((e) => {
+        if (e.translationY > 70 || e.velocityY > 520) {
+          runOnJS(triggerClose)();
+        } else {
+          dragY.value = withSpring(0, { damping: 20, stiffness: 260 });
+        }
+      });
 
-  const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-  }));
+    const sheetStyle = useAnimatedStyle(() => ({
+      transform: [{ translateY: dragY.value }],
+    }));
 
-  if (!channel) return null;
+    return (
+      <SmoothTransitionOverlay
+        visible={visible}
+        variant="sheet"
+        alignContent="bottom"
+        zIndex={92}
+        onBackIntercept={handleBackIntercept}
+        onClose={onClose}
+      >
+        {({ requestClose }) => {
+          requestCloseRef.current = requestClose;
+          if (!channel) return null;
 
-  const accessSummary = formatDropAccessSelectorLabel(
-    getChannelDropAccess(channel),
-    channel.allowedDroppers?.length ?? 0,
-  );
+          const accessSummary = formatDropAccessSelectorLabel(
+            getChannelDropAccess(channel),
+            channel.allowedDroppers?.length ?? 0,
+          );
 
-  return (
-    <View style={styles.overlayRoot} pointerEvents="box-none">
-      <Animated.View style={[styles.backdrop, backdropStyle]}>
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={onClose}
-          accessibilityLabel="Close Loom options"
-        />
-      </Animated.View>
+          return (
+            <GestureDetector gesture={panGesture}>
+              <Animated.View
+                style={[
+                  styles.sheet,
+                  { paddingBottom: Math.max(insets.bottom, 16) + 12 },
+                  sheetStyle,
+                ]}
+              >
+                <View style={styles.handleBar} />
 
-      <GestureDetector gesture={panGesture}>
-        <Animated.View
-          style={[
-            styles.sheet,
-            { paddingBottom: Math.max(insets.bottom, 16) + 12 },
-            sheetStyle,
-          ]}
-        >
-          <View style={styles.handleBar} />
-
-          <View style={styles.headerRow}>
-            <View style={styles.headerTextCol}>
-              <Text style={styles.kicker}>ARCHITECT LOOM</Text>
-              <Text style={styles.title} numberOfLines={1}>
-                {channel.title}
-              </Text>
-            </View>
-            <Pressable
-              onPress={() => {
-                triggerLightHaptic();
-                onClose();
-              }}
-              style={styles.closeBtn}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Close Loom options"
-            >
+                <View style={styles.headerRow}>
+                  <View style={styles.headerTextCol}>
+                    <Text style={styles.kicker}>ARCHITECT LOOM</Text>
+                    <Text style={styles.title} numberOfLines={1}>
+                      {channel.title}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={triggerClose}
+                    style={styles.closeBtn}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close Loom options"
+                  >
               <CloseIcon size={18} color={COLORS.zincLight} />
             </Pressable>
           </View>
@@ -282,28 +270,13 @@ export const LoomCardActionSheet: React.FC<LoomCardActionSheetProps> = ({
           )}
         </Animated.View>
       </GestureDetector>
-    </View>
-  );
-};
+          );
+        }}
+      </SmoothTransitionOverlay>
+    );
+  });
 
 const styles = StyleSheet.create({
-  overlayRoot: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    justifyContent: 'flex-end',
-    zIndex: 92,
-  },
-  backdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.62)',
-  },
   sheet: {
     backgroundColor: 'rgba(18, 18, 22, 0.96)',
     borderTopLeftRadius: 24,

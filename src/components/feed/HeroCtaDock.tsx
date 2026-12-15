@@ -22,13 +22,16 @@ interface HeroCtaDockProps {
   actionLabel: string;
   momentumText: string;
   onPress: () => void;
+  /** Archived Loom: frosted obsidian glass, still fully tappable to browse. */
+  isArchive?: boolean;
 }
 
-export const HeroCtaDock: React.FC<HeroCtaDockProps> = ({
+export const HeroCtaDock: React.FC<HeroCtaDockProps> = React.memo(({
   navHeight,
   actionLabel,
   momentumText,
   onPress,
+  isArchive = false,
 }) => {
   const { width } = useWindowDimensions();
   const pressScale = useSharedValue(1);
@@ -91,44 +94,62 @@ export const HeroCtaDock: React.FC<HeroCtaDockProps> = ({
       style={[styles.dock, { bottom: navHeight + 12 }]}
       pointerEvents="box-none"
     >
-      <Pressable
-        onPress={onPress}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-        style={styles.pressableFull}
-        accessibilityRole="button"
-        accessibilityLabel={actionLabel}
-      >
-        <Animated.View style={[styles.buttonOuter, buttonScaleStyle]}>
-          {/* Subtle breathing pulse border */}
-          <Animated.View
-            style={[styles.pulseBorder, breathingBorderStyle]}
-            pointerEvents="none"
-          />
-
-          <View
-            style={[
-              styles.pillButton,
-              isLongLabel && styles.pillButtonCompactPad,
-            ]}
-          >
+      {isArchive ? (
+        <Pressable
+          onPress={onPress}
+          style={styles.pressableFull}
+          accessibilityRole="button"
+          accessibilityLabel={`${actionLabel} — enter the Loom archive`}
+        >
+          <View style={styles.archivePill}>
             <Text
-              style={[
-                styles.pillLabel,
-                {
-                  fontSize: dynamicFontSize,
-                  letterSpacing: dynamicLetterSpacing,
-                },
-              ]}
+              style={styles.archivePillLabel}
               numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.75}
+              ellipsizeMode="tail"
             >
               {actionLabel}
             </Text>
           </View>
-        </Animated.View>
-      </Pressable>
+        </Pressable>
+      ) : (
+        <Pressable
+          onPress={onPress}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          style={styles.pressableFull}
+          accessibilityRole="button"
+          accessibilityLabel={actionLabel}
+        >
+          <Animated.View style={[styles.buttonOuter, buttonScaleStyle]}>
+            {/* Subtle breathing pulse border */}
+            <Animated.View
+              style={[styles.pulseBorder, breathingBorderStyle]}
+              pointerEvents="none"
+            />
+
+            <View
+              style={[
+                styles.pillButton,
+                isLongLabel && styles.pillButtonCompactPad,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.pillLabel,
+                  {
+                    fontSize: dynamicFontSize,
+                    letterSpacing: dynamicLetterSpacing,
+                  },
+                ]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {actionLabel}
+              </Text>
+            </View>
+          </Animated.View>
+        </Pressable>
+      )}
 
       {/* Live Momentum Micro-Line */}
       <View pointerEvents="none">
@@ -138,7 +159,7 @@ export const HeroCtaDock: React.FC<HeroCtaDockProps> = ({
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   dock: {
@@ -182,6 +203,22 @@ const styles = StyleSheet.create({
   },
   pillButtonCompactPad: {
     paddingHorizontal: 12,
+  },
+  archivePill: {
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    backgroundColor: 'rgba(24, 24, 28, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  archivePillLabel: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 13,
+    letterSpacing: 0.25,
+    color: COLORS.white,
   },
   pillLabel: {
     fontFamily: FONTS.extraBold,

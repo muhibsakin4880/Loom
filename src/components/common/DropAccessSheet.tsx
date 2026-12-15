@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BackHandler,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -17,12 +16,12 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
-  withTiming,
 } from 'react-native-reanimated';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import { DropAccessMode } from '../../types/loom';
 import { COLORS, FONTS } from '../../theme/tokens';
 import { YOU_MOCK_FOLLOWERS } from '../../data/creatorProfiles';
+import { SmoothTransitionOverlay } from './SmoothTransitionOverlay';
 import {
   CheckIcon,
   CloseIcon,
@@ -70,7 +69,7 @@ const ACCESS_OPTIONS: {
   },
 ];
 
-export const DropAccessSheet: React.FC<DropAccessSheetProps> = ({
+export const DropAccessSheet: React.FC<DropAccessSheetProps> = React.memo(({
   visible,
   insets,
   initialAccess,
@@ -87,74 +86,39 @@ export const DropAccessSheet: React.FC<DropAccessSheetProps> = ({
   );
   const [searchQuery, setSearchQuery] = useState('');
 
-  const translateY = useSharedValue(620);
-  const backdropOpacity = useSharedValue(0);
+  const dragY = useSharedValue(0);
+  const requestCloseRef = useRef<() => void>(onDismiss);
 
   useEffect(() => {
     if (visible) {
       setDraftAccess(initialAccess);
       setDraftAllowed(initialAllowedDroppers);
       setSearchQuery('');
-      backdropOpacity.value = withTiming(1, { duration: 190 });
-      translateY.value = withSpring(0, {
-        damping: 24,
-        stiffness: 260,
-        mass: 0.84,
-      });
-    } else {
-      backdropOpacity.value = withTiming(0, { duration: 150 });
-      translateY.value = withTiming(620, { duration: 170 });
+      dragY.value = 0;
     }
-  }, [
-    backdropOpacity,
-    initialAccess,
-    initialAllowedDroppers,
-    translateY,
-    visible,
-  ]);
+  }, [dragY, initialAccess, initialAllowedDroppers, visible]);
 
-  useEffect(() => {
-    if (!visible) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onDismiss();
-      return true;
-    });
-    return () => sub.remove();
-  }, [onDismiss, visible]);
-
-  useEffect(() => {
-    if (!visible || Platform.OS !== 'web') return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onDismiss();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onDismiss, visible]);
+  const triggerClose = useCallback(() => {
+    triggerLightHaptic();
+    requestCloseRef.current();
+  }, []);
 
   const panGesture = Gesture.Pan()
     .activeOffsetY([6, 6])
     .onUpdate((e) => {
-      translateY.value =
+      dragY.value =
         e.translationY > 0 ? e.translationY : e.translationY * 0.12;
     })
     .onEnd((e) => {
       if (e.translationY > 85 || e.velocityY > 560) {
-        translateY.value = withTiming(620, { duration: 170 }, (finished) => {
-          if (finished) runOnJS(onDismiss)();
-        });
+        runOnJS(triggerClose)();
       } else {
-        translateY.value = withSpring(0, { damping: 20, stiffness: 260 });
+        dragY.value = withSpring(0, { damping: 20, stiffness: 260 });
       }
     });
 
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
-  }));
-
   const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
+    transform: [{ translateY: dragY.value }],
   }));
 
   const filteredFollowers = useMemo(() => {
@@ -185,61 +149,58 @@ export const DropAccessSheet: React.FC<DropAccessSheetProps> = ({
     );
   };
 
-  if (!visible) return null;
-
   const sheetMaxHeight = Math.min(height * 0.86, 650);
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={[styles.overlayRoot, { zIndex }]}
-      pointerEvents="box-none"
+    <SmoothTransitionOverlay
+      visible={visible}
+      variant="sheet"
+      alignContent="bottom"
+      zIndex={zIndex}
+      onClose={onDismiss}
     >
-      <Animated.View style={[styles.backdrop, backdropStyle]}>
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={onDismiss}
-          accessibilityLabel="Close Who can drop selector"
-        />
-      </Animated.View>
+      {({ requestClose }) => {
+        requestCloseRef.current = requestClose;
+        return (
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            style={styles.kbWrap}
+            pointerEvents="box-none"
+          >
+            <GestureDetector gesture={panGesture}>
+              <Animated.View
+                style={[
+                  styles.sheet,
+                  {
+                    maxHeight: sheetMaxHeight,
+                    paddingBottom: Math.max(insets.bottom, 14) + 8,
+                  },
+                  sheetStyle,
+                ]}
+              >
+                <View style={styles.handleBar} />
 
-      <GestureDetector gesture={panGesture}>
-        <Animated.View
-          style={[
-            styles.sheet,
-            {
-              maxHeight: sheetMaxHeight,
-              paddingBottom: Math.max(insets.bottom, 14) + 8,
-            },
-            sheetStyle,
-          ]}
-        >
-          <View style={styles.handleBar} />
+                {/* Header */}
+                <View style={styles.headerRow}>
+                  <View style={styles.headerTextCol}>
+                    {contextTitle && (
+                      <Text style={styles.contextKicker} numberOfLines={1}>
+                        {contextTitle}
+                      </Text>
+                    )}
+                    <Text style={styles.title}>Who can drop</Text>
+                    <Text style={styles.subtitle}>
+                      Everyone can view & Tune In. Choose who can add drops.
+                    </Text>
+                  </View>
 
-          {/* Header */}
-          <View style={styles.headerRow}>
-            <View style={styles.headerTextCol}>
-              {contextTitle && (
-                <Text style={styles.contextKicker} numberOfLines={1}>
-                  {contextTitle}
-                </Text>
-              )}
-              <Text style={styles.title}>Who can drop</Text>
-              <Text style={styles.subtitle}>
-                Everyone can view & Tune In. Choose who can add drops.
-              </Text>
-            </View>
-
-            <Pressable
-              onPress={() => {
-                triggerLightHaptic();
-                onDismiss();
-              }}
-              style={styles.closeBtn}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Close Who can drop sheet"
-            >
+                  <Pressable
+                    onPress={triggerClose}
+                    style={styles.closeBtn}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close Who can drop sheet"
+                  >
               <CloseIcon size={18} color={COLORS.zincLight} />
             </Pressable>
           </View>
@@ -455,25 +416,15 @@ export const DropAccessSheet: React.FC<DropAccessSheetProps> = ({
         </Animated.View>
       </GestureDetector>
     </KeyboardAvoidingView>
+        );
+      }}
+    </SmoothTransitionOverlay>
   );
-};
+});
 
 const styles = StyleSheet.create({
-  overlayRoot: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    justifyContent: 'flex-end',
-  },
-  backdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+  kbWrap: {
+    width: '100%',
   },
   sheet: {
     backgroundColor: '#121216',

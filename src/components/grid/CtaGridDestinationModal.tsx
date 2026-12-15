@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BackHandler,
   Platform,
   Pressable,
   ScrollView,
@@ -29,6 +28,8 @@ import { COLORS, FONTS } from '../../theme/tokens';
 import { DropThumbnailContent } from '../common/DropThumbnailContent';
 import { GlassSurface } from '../common/GlassSurface';
 import { TuneInLoomButton } from '../common/RelationshipControls';
+import { SmoothPressable } from '../common/SmoothPressable';
+import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
 import {
   ArrowLeftIcon,
   LandscapeVideoIcon,
@@ -49,6 +50,16 @@ import {
   getDropAccessRestrictionReason,
 } from '../../utils/dropAccess';
 import { resolveDropContent } from '../../utils/dropContent';
+import {
+  getClosedPillLabel,
+  getLoomLimitState,
+} from '../../utils/urgency';
+import {
+  CoolingNudgeCard,
+  FlashCountdownPill,
+  LivePulsePill,
+  WindowClosedPill,
+} from '../common/UrgencySurfaces';
 import { triggerLightHaptic } from '../../utils/haptics';
 
 type SortMode = 'top' | 'newest';
@@ -82,6 +93,11 @@ interface CtaGridDestinationModalProps {
   isTunedIn: boolean;
   followedCreators: string[];
   currentUserHandle: string | null;
+  closedLoomIds?: string[];
+  onCountdownExpire?: () => void;
+  onWindowClosedPress?: (channel: CtaChannel) => void;
+  onCoolingDrop?: (channel: CtaChannel) => void;
+  onCoolingShare?: (channel: CtaChannel) => void;
   onClose: () => void;
   onShareCta: (channel: CtaChannel) => void;
   onOpenDrop: (
@@ -125,228 +141,319 @@ function formatGridUploadLabel(channel: CtaChannel): string {
   return `+ DROP YOUR ${upper}`;
 }
 
-export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> = ({
-  channel,
-  insets,
-  sparkedMap,
-  isHigherModalOpen,
-  isDetailOpen,
-  newDropPulse,
-  isTunedIn,
-  followedCreators,
-  currentUserHandle,
-  onClose,
-  onShareCta,
-  onOpenDrop,
-  onRequestSpark,
-  onRequestUpload,
-  onRequestUploadWithPicker,
-  onToggleTuneIn,
-  onFollowToDrop,
-  onOpenAccessInfo,
-  onOpenCreatorProfile,
-  onQuickFollowCreator,
-}) => {
-  const { width, height } = useWindowDimensions();
+interface GridDropTileProps {
+  drop: DropItem;
+  channelTitle: string;
+  tileWidth: number;
+  isSparked: boolean;
+  onPress: (drop: DropItem) => void;
+}
 
-  const [sortMode, setSortMode] = useState<SortMode>('top');
-  const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');
-  const [nearMeOnly, setNearMeOnly] = useState(false);
+const GridDropTile: React.FC<GridDropTileProps> = React.memo(
+  ({ drop, channelTitle, tileWidth, isSparked, onPress }) => {
+    const liveSparks = drop.sparks + (isSparked ? 1 : 0);
+    const resolvedDrop = resolveDropContent(drop);
+    const isReelTile = resolvedDrop.mediaType === 'reel';
+    const isVideoTile = resolvedDrop.mediaType === 'video';
+    const isPhotoTile = resolvedDrop.mediaType === 'photo';
+    const formattedDuration = formatDurationMMSS(resolvedDrop.durationSec);
 
-  const gridScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const prevChannelIdRef = useRef<string | null>(null);
-  const prevPulseRef = useRef<number>(newDropPulse);
+    return (
+      <SmoothPressable
+        onPress={() => {
+          triggerLightHaptic();
+          onPress(drop);
+        }}
+        containerStyle={{ width: tileWidth }}
+        style={[styles.gridTile, { width: tileWidth }]}
+        accessibilityRole="button"
+        accessibilityLabel={`Open drop by ${drop.author.handle}`}
+      >
+        <DropThumbnailContent
+          drop={drop}
+          variant="grid"
+          reelBadgePosition="none"
+          showTextNoteBadge
+          fallbackTitle={channelTitle}
+        />
 
-  const modalTranslateY = useSharedValue(height);
-  const modalOpacity = useSharedValue(0);
-  const edgeSwipeX = useSharedValue(0);
-  const gridContentOpacity = useSharedValue(1);
-  const heightSV = useSharedValue(height);
+        {/* Distinct top-right VIDEO tag on Landscape Video tiles */}
+        {isVideoTile && (
+          <View style={styles.gridVideoTagPill} pointerEvents="none">
+            <LandscapeVideoIcon size={10} color={COLORS.coralGlow} />
+            <Text style={styles.gridVideoTagText}>VIDEO</Text>
+          </View>
+        )}
 
-  const visible = channel !== null;
+        {/* Subtle frosted Play icon overlay on Video / Reel tiles */}
+        {(isReelTile || isVideoTile) && (
+          <View style={styles.reelPlayCenter} pointerEvents="none">
+            <View style={styles.reelPlayCircle}>
+              <PlayBadgeIcon size={13} color={COLORS.white} />
+            </View>
+          </View>
+        )}
 
-  useEffect(() => {
-    heightSV.value = height;
-    if (!visible) {
-      modalTranslateY.value = height;
-    }
-  }, [height, heightSV, modalTranslateY, visible]);
+        {/* Bottom metadata overlay */}
+        <View style={styles.tileFooter} pointerEvents="none">
+          {isVideoTile && (
+            <View style={styles.videoDurationPill}>
+              <PlayBadgeIcon size={8.5} color={COLORS.coralGlow} />
+              <Text style={styles.reelDurationText}>{formattedDuration}</Text>
+            </View>
+          )}
 
-  // Animate open / reset internal state cleanly when opening a channel
-  useEffect(() => {
-    if (visible && channel) {
-      if (prevChannelIdRef.current !== channel.id) {
-        prevChannelIdRef.current = channel.id;
-        setSortMode('top');
-        setFormatFilter('all');
-        setNearMeOnly(false);
-      }
-      edgeSwipeX.value = 0;
-      modalOpacity.value = withTiming(1, { duration: 190 });
-      modalTranslateY.value = withSpring(0, {
-        damping: 25,
-        stiffness: 270,
-        mass: 0.84,
-        overshootClamping: true,
-      });
-    } else {
-      prevChannelIdRef.current = null;
-      modalOpacity.value = withTiming(0, { duration: 160 });
-      modalTranslateY.value = heightSV.value;
-    }
-  }, [
-    channel,
-    edgeSwipeX,
-    heightSV,
-    modalOpacity,
-    modalTranslateY,
-    visible,
-  ]);
+          {isReelTile && (
+            <View style={styles.reelDurationPill}>
+              <PlayBadgeIcon size={8.5} color={COLORS.coralGlow} />
+              <Text style={styles.reelDurationText}>{formattedDuration}</Text>
+            </View>
+          )}
 
-  // Auto-switch to Newest and scroll to top right after publishing a new Drop inside Grid
-  useEffect(() => {
-    if (newDropPulse !== prevPulseRef.current) {
-      prevPulseRef.current = newDropPulse;
-      if (visible) {
-        setSortMode('newest');
-        setFormatFilter('all');
-        setNearMeOnly(false);
-        requestAnimationFrame(() => {
-          gridScrollRef.current?.scrollTo({ y: 0, animated: true });
-        });
-      }
-    }
-  }, [newDropPulse, visible]);
+          <View style={styles.tileMetaRow}>
+            <View style={styles.tileAuthorCol}>
+              <Text style={styles.tileAuthorText} numberOfLines={1}>
+                {drop.author.handle}
+              </Text>
+              {isPhotoTile && (
+                <Text style={styles.tileCityText} numberOfLines={1}>
+                  {drop.author.city}
+                </Text>
+              )}
+            </View>
 
-  // Subtle crossfade when filter or sort mode updates
-  useEffect(() => {
-    if (!visible) return;
-    gridContentOpacity.value = 0.6;
-    gridContentOpacity.value = withTiming(1, {
-      duration: 180,
-      easing: Easing.out(Easing.quad),
-    });
-  }, [formatFilter, gridContentOpacity, nearMeOnly, sortMode, visible]);
+            <View style={styles.tileSparkBadge}>
+              <Text
+                style={[
+                  styles.tileSparkBolt,
+                  isSparked && styles.tileSparkBoltActive,
+                ]}
+              >
+                ⚡
+              </Text>
+              <Text
+                style={[
+                  styles.tileSparkCount,
+                  isSparked && styles.tileSparkCountActive,
+                ]}
+              >
+                {formatCompactCount(liveSparks)}
+              </Text>
+            </View>
+          </View>
+        </View>
+      </SmoothPressable>
+    );
+  },
+);
 
-  // Android hardware back closes the Grid (the Drop Detail screen handles its own back)
-  useEffect(() => {
-    if (!visible || isHigherModalOpen || isDetailOpen) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [isDetailOpen, isHigherModalOpen, onClose, visible]);
-
-  // iOS left-edge swipe right gesture to dismiss back to Home Feed
-  const edgeSwipeGesture = Gesture.Pan()
-    .enabled(visible && !isHigherModalOpen && !isDetailOpen)
-    .activeOffsetX([12, 12])
-    .failOffsetY([-18, 18])
-    .onUpdate((e) => {
-      if (e.translationX > 0) {
-        edgeSwipeX.value = e.translationX;
-      }
-    })
-    .onEnd((e) => {
-      if (edgeSwipeX.value > 80 || (edgeSwipeX.value > 20 && e.velocityX > 450)) {
-        edgeSwipeX.value = withTiming(width, { duration: 180 }, (finished) => {
-          if (finished) runOnJS(onClose)();
-        });
-      } else {
-        edgeSwipeX.value = withSpring(0, { damping: 22, stiffness: 260 });
-      }
-    });
-
-  const modalAnimStyle = useAnimatedStyle(() => ({
-    opacity: modalOpacity.value,
-    transform: [
-      { translateY: modalTranslateY.value },
-      { translateX: edgeSwipeX.value },
-    ],
-  }));
-
-  const gridFadeStyle = useAnimatedStyle(() => ({
-    opacity: gridContentOpacity.value,
-  }));
-
-  const displayedDrops = useMemo(() => {
-    if (!channel) return [];
-    let list = [...channel.drops];
-
-    if (formatFilter !== 'all') {
-      list = list.filter((d) => {
-        const res = resolveDropContent(d);
-        if (formatFilter === 'photos') return res.mediaType === 'photo';
-        if (formatFilter === 'videos') return res.mediaType === 'video';
-        if (formatFilter === 'reels') return res.mediaType === 'reel';
-        return !res.mediaType || Boolean(res.bodyText);
-      });
-    }
-
-    if (nearMeOnly) {
-      list = list.filter((d) => d.author.city.toLowerCase().includes('dhaka'));
-    }
-
-    if (sortMode === 'top') {
-      list.sort((a, b) => {
-        const sparksA = a.sparks + (sparkedMap[a.id] ? 1 : 0);
-        const sparksB = b.sparks + (sparkedMap[b.id] ? 1 : 0);
-        return sparksB - sparksA;
-      });
-    }
-
-    return list;
-  }, [channel, formatFilter, nearMeOnly, sortMode, sparkedMap]);
-
-  const activeFormatMeta =
-    formatFilter === 'all' ? null : FORMAT_FILTER_META[formatFilter];
-
-  if (!channel) return null;
-
-  const isCompactWidth = width < 375;
-  const tileWidth = Math.floor((width - 28 - 10) / 2);
-  const dropAccess = getChannelDropAccess(channel);
-  const eligibility = getDropAccessRestrictionReason(
-    channel,
-    currentUserHandle,
+export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
+  React.memo(({
+    channel: propChannel,
+    insets,
+    sparkedMap,
+    isHigherModalOpen,
+    isDetailOpen,
+    newDropPulse,
+    isTunedIn,
     followedCreators,
-  );
-  const canDrop = eligibility === 'eligible';
-  const dockPaddingBottom = Math.max(insets.bottom, 12) + 8;
-  const pinnedDockHeight =
-    (eligibility === 'invite_only' ? 76 : 84) + dockPaddingBottom;
+    currentUserHandle,
+    closedLoomIds,
+    onCountdownExpire,
+    onWindowClosedPress,
+    onCoolingDrop,
+    onCoolingShare,
+    onClose,
+    onShareCta,
+    onOpenDrop,
+    onRequestSpark,
+    onRequestUpload,
+    onRequestUploadWithPicker,
+    onToggleTuneIn,
+    onFollowToDrop,
+    onOpenAccessInfo,
+    onOpenCreatorProfile,
+    onQuickFollowCreator,
+  }) => {
+    const { width } = useWindowDimensions();
 
-  const joinCountLabel =
-    channel.baseDropsCount >= 1000
-      ? formatCompactCount(channel.baseDropsCount)
-      : channel.baseDropsCount.toLocaleString('en-US');
+    const [sortMode, setSortMode] = useState<SortMode>('top');
+    const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');
+    const [nearMeOnly, setNearMeOnly] = useState(false);
 
-  const uploadLabel = formatGridUploadLabel(channel);
+    const gridScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+    const prevChannelIdRef = useRef<string | null>(null);
+    const prevPulseRef = useRef<number>(newDropPulse);
+    const cachedChannelRef = useRef<CtaChannel | null>(null);
+    if (propChannel) {
+      cachedChannelRef.current = propChannel;
+    }
+    const channel = propChannel ?? cachedChannelRef.current;
 
-  return (
-    <Animated.View
-      style={[styles.root, modalAnimStyle]}
-      accessibilityLabel={`${channel.title} collection grid`}
-    >
-      {/* A. Sticky Top Navigation & Metadata Banner */}
-        <View
-          style={[
-            styles.stickyHeader,
-            { paddingTop: Math.max(insets.top, 10) + 6 },
-          ]}
-        >
-          <View style={styles.navRow}>
-            <Pressable
-              onPress={() => {
-                triggerLightHaptic();
-                onClose();
-              }}
-              style={styles.navCircleBtn}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel="Back to Home feed"
+    const edgeSwipeX = useSharedValue(0);
+    const gridContentOpacity = useSharedValue(1);
+
+    const visible = propChannel !== null;
+
+    // Reset internal state cleanly when opening a new channel
+    useEffect(() => {
+      if (visible && propChannel) {
+        if (prevChannelIdRef.current !== propChannel.id) {
+          prevChannelIdRef.current = propChannel.id;
+          setSortMode('top');
+          setFormatFilter('all');
+          setNearMeOnly(false);
+        }
+        edgeSwipeX.value = 0;
+      } else {
+        prevChannelIdRef.current = null;
+      }
+    }, [edgeSwipeX, propChannel, visible]);
+
+    // Auto-switch to Newest and scroll to top right after publishing a new Drop inside Grid
+    useEffect(() => {
+      if (newDropPulse !== prevPulseRef.current) {
+        prevPulseRef.current = newDropPulse;
+        if (visible) {
+          setSortMode('newest');
+          setFormatFilter('all');
+          setNearMeOnly(false);
+          requestAnimationFrame(() => {
+            gridScrollRef.current?.scrollTo({ y: 0, animated: true });
+          });
+        }
+      }
+    }, [newDropPulse, visible]);
+
+    // Subtle crossfade when filter or sort mode updates
+    useEffect(() => {
+      if (!visible) return;
+      gridContentOpacity.value = 0.6;
+      gridContentOpacity.value = withTiming(1, {
+        duration: 180,
+        easing: Easing.out(Easing.quad),
+      });
+    }, [formatFilter, gridContentOpacity, nearMeOnly, sortMode, visible]);
+
+    // iOS left-edge swipe right gesture to dismiss back to Home Feed
+    const edgeSwipeGesture = Gesture.Pan()
+      .enabled(visible && !isHigherModalOpen && !isDetailOpen)
+      .activeOffsetX([12, 12])
+      .failOffsetY([-18, 18])
+      .onUpdate((e) => {
+        if (e.translationX > 0) {
+          edgeSwipeX.value = e.translationX;
+        }
+      })
+      .onEnd((e) => {
+        if (edgeSwipeX.value > 80 || (edgeSwipeX.value > 20 && e.velocityX > 450)) {
+          edgeSwipeX.value = withTiming(width, { duration: 180 }, (finished) => {
+            if (finished) runOnJS(onClose)();
+          });
+        } else {
+          edgeSwipeX.value = withSpring(0, { damping: 22, stiffness: 260 });
+        }
+      });
+
+    const modalAnimStyle = useAnimatedStyle(() => ({
+      transform: [{ translateX: edgeSwipeX.value }],
+    }));
+
+    const gridFadeStyle = useAnimatedStyle(() => ({
+      opacity: gridContentOpacity.value,
+    }));
+
+    const displayedDrops = useMemo(() => {
+      if (!channel) return [];
+      let list = [...channel.drops];
+
+      if (formatFilter !== 'all') {
+        list = list.filter((d) => {
+          const res = resolveDropContent(d);
+          if (formatFilter === 'photos') return res.mediaType === 'photo';
+          if (formatFilter === 'videos') return res.mediaType === 'video';
+          if (formatFilter === 'reels') return res.mediaType === 'reel';
+          return !res.mediaType || Boolean(res.bodyText);
+        });
+      }
+
+      if (nearMeOnly) {
+        list = list.filter((d) => d.author.city.toLowerCase().includes('dhaka'));
+      }
+
+      if (sortMode === 'top') {
+        list.sort((a, b) => {
+          const sparksA = a.sparks + (sparkedMap[a.id] ? 1 : 0);
+          const sparksB = b.sparks + (sparkedMap[b.id] ? 1 : 0);
+          return sparksB - sparksA;
+        });
+      }
+
+      return list;
+    }, [channel, formatFilter, nearMeOnly, sortMode, sparkedMap]);
+
+    const activeFormatMeta =
+      formatFilter === 'all' ? null : FORMAT_FILTER_META[formatFilter];
+
+    const isCompactWidth = width < 375;
+    const tileWidth = Math.floor((width - 28 - 10) / 2);
+
+    return (
+      <SmoothTransitionOverlay
+        visible={visible}
+        variant="push"
+        zIndex={70}
+        isHigherModalOpen={isHigherModalOpen || isDetailOpen}
+        onClose={onClose}
+      >
+        {({ requestClose }) => {
+          if (!channel) return null;
+          const dropAccess = getChannelDropAccess(channel);
+          const eligibility = getDropAccessRestrictionReason(
+            channel,
+            currentUserHandle,
+            followedCreators,
+          );
+          const limitState = getLoomLimitState(channel);
+          const isWindowClosed =
+            limitState.isClosed ||
+            closedLoomIds?.includes(channel.id) === true;
+          const isArchitect = channel.architectHandle === currentUserHandle;
+          const canDrop = eligibility === 'eligible' && !isWindowClosed;
+          const dockPaddingBottom = Math.max(insets.bottom, 12) + 8;
+          const pinnedDockHeight =
+            (eligibility === 'invite_only' ? 76 : 84) + dockPaddingBottom;
+
+          const joinCountLabel =
+            channel.baseDropsCount >= 1000
+              ? formatCompactCount(channel.baseDropsCount)
+              : channel.baseDropsCount.toLocaleString('en-US');
+
+          const uploadLabel = formatGridUploadLabel(channel);
+
+          return (
+            <Animated.View
+              style={[styles.root, modalAnimStyle]}
+              accessibilityLabel={`${channel.title} collection grid`}
             >
+              {/* A. Sticky Top Navigation & Metadata Banner */}
+              <View
+                style={[
+                  styles.stickyHeader,
+                  { paddingTop: Math.max(insets.top, 10) + 6 },
+                ]}
+              >
+                <View style={styles.navRow}>
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      requestClose();
+                    }}
+                    style={styles.navCircleBtn}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel="Back to Home feed"
+                  >
               <GlassSurface
                 borderRadius={22}
                 pointerEvents="none"
@@ -379,6 +486,7 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> = (
           </View>
 
           <View style={styles.metaBanner}>
+
             <Text
               style={[
                 styles.ctaTitle,
@@ -388,6 +496,43 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> = (
             >
               {channel.title}
             </Text>
+
+            {(channel.isFlash || channel.maxDrops != null || isArchitect) && (
+              <View style={styles.urgencyPillsRow}>
+                {(channel.isFlash || channel.maxDrops != null) && (
+                  <FlashCountdownPill
+                    channel={channel}
+                    onExpire={onCountdownExpire}
+                  />
+                )}
+                {isArchitect && (
+                  <LivePulsePill status={channel.pulseStatus} compact />
+                )}
+              </View>
+            )}
+
+            {/* Subtle 2px capacity track — capped Looms only */}
+            {channel.maxDrops != null && (
+              <View
+                style={styles.capacityTrack}
+                accessibilityLabel={`${limitState.currentDropsCount} of ${channel.maxDrops} drops claimed`}
+              >
+                <View
+                  style={[
+                    styles.capacityFill,
+                    {
+                      width: `${Math.min(
+                        100,
+                        Math.max(
+                          0,
+                          (limitState.currentDropsCount / channel.maxDrops) * 100,
+                        ),
+                      )}%`,
+                    },
+                  ]}
+                />
+              </View>
+            )}
 
             <View style={styles.metaActionRow}>
               <View style={styles.metaStatsRow}>
@@ -470,6 +615,16 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> = (
               </Text>
             )}
           </View>
+
+          {/* Architect-only Cooling-Off Nudge — hidden from non-architect viewers */}
+          {isArchitect && channel.pulseStatus === 'cooling' && (
+            <View style={styles.coolingNudgeWrap}>
+              <CoolingNudgeCard
+                onDropReply={() => onCoolingDrop?.(channel)}
+                onShare={() => onCoolingShare?.(channel)}
+              />
+            </View>
+          )}
 
           {/* B. Sticky Sort & Filter Pill Bar */}
           <ScrollView
@@ -639,116 +794,22 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> = (
             </GlassSurface>
           ) : (
             <Animated.View style={[styles.gridWrap, gridFadeStyle]}>
-              {displayedDrops.map((drop) => {
-                const isSparked = Boolean(sparkedMap[drop.id]);
-                const liveSparks = drop.sparks + (isSparked ? 1 : 0);
-                const resolvedDrop = resolveDropContent(drop);
-                const isReelTile = resolvedDrop.mediaType === 'reel';
-                const isVideoTile = resolvedDrop.mediaType === 'video';
-                const isPhotoTile = resolvedDrop.mediaType === 'photo';
-                const formattedDuration = formatDurationMMSS(
-                  resolvedDrop.durationSec,
-                );
-
-                return (
-                  <Pressable
-                    key={drop.id}
-                    onPress={() => {
-                      triggerLightHaptic();
-                      onOpenDrop(
-                        channel,
-                        drop,
-                        displayedDrops.map((item) => item.id),
-                      );
-                    }}
-                    style={({ pressed }) => [
-                      styles.gridTile,
-                      { width: tileWidth },
-                      pressed && styles.pressedTile,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open drop by ${drop.author.handle}`}
-                  >
-                    <DropThumbnailContent
-                      drop={drop}
-                      variant="grid"
-                      reelBadgePosition="none"
-                      showTextNoteBadge
-                      fallbackTitle={channel.title}
-                    />
-
-                    {/* Distinct top-right VIDEO tag on Landscape Video tiles */}
-                    {isVideoTile && (
-                      <View style={styles.gridVideoTagPill} pointerEvents="none">
-                        <LandscapeVideoIcon size={10} color={COLORS.coralGlow} />
-                        <Text style={styles.gridVideoTagText}>VIDEO</Text>
-                      </View>
-                    )}
-
-                    {/* Subtle frosted Play icon overlay on Video / Reel tiles */}
-                    {(isReelTile || isVideoTile) && (
-                      <View style={styles.reelPlayCenter} pointerEvents="none">
-                        <View style={styles.reelPlayCircle}>
-                          <PlayBadgeIcon size={13} color={COLORS.white} />
-                        </View>
-                      </View>
-                    )}
-
-                    {/* Bottom metadata overlay */}
-                    <View style={styles.tileFooter} pointerEvents="none">
-                      {isVideoTile && (
-                        <View style={styles.videoDurationPill}>
-                          <PlayBadgeIcon size={8.5} color={COLORS.coralGlow} />
-                          <Text style={styles.reelDurationText}>
-                            {formattedDuration}
-                          </Text>
-                        </View>
-                      )}
-
-                      {isReelTile && (
-                        <View style={styles.reelDurationPill}>
-                          <PlayBadgeIcon size={8.5} color={COLORS.coralGlow} />
-                          <Text style={styles.reelDurationText}>
-                            {formattedDuration}
-                          </Text>
-                        </View>
-                      )}
-
-                      <View style={styles.tileMetaRow}>
-                        <View style={styles.tileAuthorCol}>
-                          <Text style={styles.tileAuthorText} numberOfLines={1}>
-                            {drop.author.handle}
-                          </Text>
-                          {isPhotoTile && (
-                            <Text style={styles.tileCityText} numberOfLines={1}>
-                              {drop.author.city}
-                            </Text>
-                          )}
-                        </View>
-
-                        <View style={styles.tileSparkBadge}>
-                          <Text
-                            style={[
-                              styles.tileSparkBolt,
-                              isSparked && styles.tileSparkBoltActive,
-                            ]}
-                          >
-                            ⚡
-                          </Text>
-                          <Text
-                            style={[
-                              styles.tileSparkCount,
-                              isSparked && styles.tileSparkCountActive,
-                            ]}
-                          >
-                            {formatCompactCount(liveSparks)}
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-                  </Pressable>
-                );
-              })}
+              {displayedDrops.map((drop) => (
+                <GridDropTile
+                  key={drop.id}
+                  drop={drop}
+                  channelTitle={channel.title}
+                  tileWidth={tileWidth}
+                  isSparked={Boolean(sparkedMap[drop.id])}
+                  onPress={(targetDrop) =>
+                    onOpenDrop(
+                      channel,
+                      targetDrop,
+                      displayedDrops.map((item) => item.id),
+                    )
+                  }
+                />
+              ))}
 
               {/* Section 3: Freshly Created 1-Drop Loom Placeholder Card */}
               {canDrop &&
@@ -798,17 +859,20 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> = (
             style={[styles.dockInner, { paddingBottom: dockPaddingBottom }]}
             pointerEvents="box-none"
           >
-            {eligibility === 'eligible' ? (
+            {isWindowClosed ? (
+              <WindowClosedPill
+                label={getClosedPillLabel(channel)}
+                onPress={() => onWindowClosedPress?.(channel)}
+              />
+            ) : eligibility === 'eligible' ? (
               <>
-                <Pressable
+                <SmoothPressable
                   onPress={() => {
                     triggerLightHaptic();
                     onRequestUpload(channel);
                   }}
-                  style={({ pressed }) => [
-                    styles.uploadPillBtn,
-                    pressed && styles.pressedSoft,
-                  ]}
+                  containerStyle={{ width: '100%' }}
+                  style={styles.uploadPillBtn}
                   accessibilityRole="button"
                   accessibilityLabel={uploadLabel}
                 >
@@ -823,7 +887,7 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> = (
                   >
                     {uploadLabel}
                   </Text>
-                </Pressable>
+                </SmoothPressable>
 
                 <View pointerEvents="none">
                   <Text style={styles.dockHintText} numberOfLines={1}>
@@ -914,19 +978,19 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> = (
             <View style={styles.edgeDismissStrip} />
           </GestureDetector>
         )}
-      </Animated.View>
-  );
-};
+            </Animated.View>
+          );
+        }}
+      </SmoothTransitionOverlay>
+    );
+  });
 
 const styles = StyleSheet.create({
   root: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    flex: 1,
+    width: '100%',
+    height: '100%',
     backgroundColor: COLORS.obsidian,
-    zIndex: 70,
   },
   stickyHeader: {
     backgroundColor: 'rgba(9, 9, 11, 0.96)',
@@ -964,6 +1028,28 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     marginTop: 8,
     gap: 7,
+  },
+  urgencyPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 7,
+  },
+  capacityTrack: {
+    height: 2,
+    width: '100%',
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+    overflow: 'hidden',
+  },
+  capacityFill: {
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: COLORS.coral,
+  },
+  coolingNudgeWrap: {
+    paddingHorizontal: 16,
+    marginTop: 6,
   },
   ctaTitle: {
     fontFamily: FONTS.extraBold,

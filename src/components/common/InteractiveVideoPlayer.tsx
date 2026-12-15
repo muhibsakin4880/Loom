@@ -12,20 +12,11 @@ import {
   ViewStyle,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, {
-  Easing,
-  cancelAnimation,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
 import { COLORS, FONTS } from '../../theme/tokens';
 import { formatDurationMMSS } from '../../utils/format';
 import { triggerLightHaptic } from '../../utils/haptics';
 import {
+  FullscreenExpandIcon,
   LandscapeVideoIcon,
   PauseIcon,
   PlayBadgeIcon,
@@ -33,175 +24,45 @@ import {
   VolumeMutedIcon,
 } from '../icons/LoomIcons';
 
-interface InteractiveVideoPlayerProps {
-  uri?: string;
-  backdropGradient: readonly [string, string, string];
-  durationSec: number;
-  aspectRatio?: number;
-  maxWidth: number;
-  maxHeight?: number;
-  isActive: boolean;
-  isMuted: boolean;
-  onToggleMute: () => void;
-  shouldSuppressTap?: () => boolean;
-  onScrubStateChange?: (isScrubbing: boolean) => void;
-  variant?: 'standalone' | 'compact';
-  splashReplayKey?: number;
-  testID?: string;
+export interface VideoPlaybackSnapshot {
+  elapsedMs: number;
+  isPaused: boolean;
+  playbackRate: number;
 }
 
-export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
-  uri,
-  backdropGradient,
+export interface VideoSyncSignal extends VideoPlaybackSnapshot {
+  dropId: string;
+  ts: number;
+}
+
+interface VideoSeekBarProps {
+  currentRatio: number;
+  durationSec: number;
+  currentSec: number;
+  isScrubbing: boolean;
+  onScrubStart: (initialRatio: number) => void;
+  onScrubMove: (nextRatio: number) => void;
+  onScrubEnd: (finalRatio: number) => void;
+}
+
+/**
+ * Shared gesture-safe horizontal timeline scrubber used inside both the
+ * inline in-frame Video player and the Fullscreen Cinema player.
+ */
+export const VideoSeekBar: React.FC<VideoSeekBarProps> = ({
+  currentRatio,
   durationSec,
-  aspectRatio = 16 / 9,
-  maxWidth,
-  maxHeight,
-  isActive,
-  isMuted,
-  onToggleMute,
-  shouldSuppressTap,
-  onScrubStateChange,
-  variant = 'standalone',
-  splashReplayKey = 0,
-  testID = 'interactive-video-player',
+  currentSec,
+  isScrubbing,
+  onScrubStart,
+  onScrubMove,
+  onScrubEnd,
 }) => {
-  const safeDurationSec = Math.max(1, Math.round(durationSec));
-  const durationMs = safeDurationSec * 1000;
-  const safeRatio = aspectRatio > 0 ? aspectRatio : 16 / 9;
-
-  const [imageLoaded, setImageLoaded] = useState(false);
-  const [imageFailed, setImageFailed] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
-  const [elapsedMs, setElapsedMs] = useState(0);
-  const [isScrubbing, setIsScrubbing] = useState(false);
-  const [scrubRatio, setScrubRatio] = useState<number | null>(null);
-  const [trackWidth, setTrackWidth] = useState(180);
-
+  const [trackWidth, setTrackWidth] = useState(200);
   const trackRef = useRef<React.ComponentRef<typeof View>>(null);
-  const trackWidthRef = useRef(180);
+  const trackWidthRef = useRef(200);
   const trackPageXRef = useRef(0);
-  const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
-  const lastTickRef = useRef(Date.now());
-  const scrubRatioRef = useRef(0);
-
-  const eq1 = useSharedValue(0.35);
-  const eq2 = useSharedValue(0.75);
-  const pulseOpacity = useSharedValue(0);
-  const pulseScale = useSharedValue(1);
-
-  useEffect(() => {
-    setImageLoaded(false);
-    setImageFailed(false);
-    setIsPaused(false);
-    setElapsedMs(0);
-    setScrubRatio(null);
-    setIsScrubbing(false);
-  }, [durationMs, uri]);
-
-  useEffect(() => {
-    if (splashReplayKey > 0) {
-      setIsPaused(false);
-      setElapsedMs(0);
-    }
-  }, [splashReplayKey]);
-
-  // Simulate real-time playback ticking ONLY when slide is centered/visible and not paused/scrubbing
-  useEffect(() => {
-    const shouldPlay = isActive && !isPaused && !isScrubbing;
-    if (!shouldPlay) {
-      cancelAnimation(eq1);
-      cancelAnimation(eq2);
-      return;
-    }
-
-    lastTickRef.current = Date.now();
-    const timer = setInterval(() => {
-      const now = Date.now();
-      const delta = now - lastTickRef.current;
-      lastTickRef.current = now;
-      setElapsedMs((prev) => (prev + delta) % durationMs);
-    }, 250);
-
-    eq1.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 320, easing: Easing.inOut(Easing.quad) }),
-        withTiming(0.28, { duration: 360, easing: Easing.inOut(Easing.quad) }),
-      ),
-      -1,
-      true,
-    );
-    eq2.value = withRepeat(
-      withSequence(
-        withTiming(0.3, { duration: 280, easing: Easing.inOut(Easing.quad) }),
-        withTiming(0.95, { duration: 300, easing: Easing.inOut(Easing.quad) }),
-      ),
-      -1,
-      true,
-    );
-
-    return () => {
-      clearInterval(timer);
-      cancelAnimation(eq1);
-      cancelAnimation(eq2);
-    };
-  }, [durationMs, eq1, eq2, isActive, isPaused, isScrubbing]);
-
-  useEffect(() => {
-    return () => {
-      onScrubStateChange?.(false);
-    };
-  }, [onScrubStateChange]);
-
-  // Compute exact natural 16:9 (or custom ratio) dimensions within available bounds
-  const { frameWidth, frameHeight } = useMemo(() => {
-    const controlsReserve = variant === 'compact' ? 42 : 48;
-    const rawW = Math.max(200, maxWidth);
-    const rawH = Math.round(rawW / safeRatio);
-    if (maxHeight && rawH + controlsReserve > maxHeight) {
-      const clampedH = Math.max(118, maxHeight - controlsReserve);
-      const clampedW = Math.min(rawW, Math.round(clampedH * safeRatio));
-      return {
-        frameWidth: clampedW,
-        frameHeight: Math.round(clampedW / safeRatio),
-      };
-    }
-    return { frameWidth: rawW, frameHeight: rawH };
-  }, [maxHeight, maxWidth, safeRatio, variant]);
-
-  const handleTogglePlayPause = useCallback(
-    (bypassSuppression = false) => {
-      if (!bypassSuppression && shouldSuppressTap?.()) return;
-      triggerLightHaptic();
-      setIsPaused((prev) => {
-        const nextPaused = !prev;
-        pulseScale.value = 0.84;
-        pulseScale.value = withSpring(1, { damping: 14, stiffness: 320 });
-        pulseOpacity.value = 0.92;
-        if (!nextPaused) {
-          pulseOpacity.value = withTiming(0, { duration: 420 });
-        }
-        return nextPaused;
-      });
-    },
-    [pulseOpacity, pulseScale, shouldSuppressTap],
-  );
-
-  const handleFramePressIn = (e: GestureResponderEvent) => {
-    const { pageX, pageY } = e.nativeEvent;
-    pressOriginRef.current = { x: pageX, y: pageY };
-  };
-
-  const handleFramePress = (e: GestureResponderEvent) => {
-    const origin = pressOriginRef.current;
-    pressOriginRef.current = null;
-    if (origin) {
-      const dx = Math.abs(e.nativeEvent.pageX - origin.x);
-      const dy = Math.abs(e.nativeEvent.pageY - origin.y);
-      if (dx > 8 || dy > 8) return;
-    }
-    handleTogglePlayPause(false);
-  };
+  const scrubRatioRef = useRef(currentRatio);
 
   const computeRatioFromClientX = useCallback((clientX: number): number => {
     const el = trackRef.current as unknown as {
@@ -217,15 +78,6 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
     return Math.max(0, Math.min(1, (clientX - trackPageXRef.current) / w));
   }, []);
 
-  const commitRatio = useCallback(
-    (ratio: number) => {
-      const clamped = Math.max(0, Math.min(1, ratio));
-      setElapsedMs(Math.round(clamped * durationMs));
-    },
-    [durationMs],
-  );
-
-  // Native PanResponder handles Android/iOS touch scrubbing safely without triggering parent FlatList swipe
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -235,8 +87,12 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
         onMoveShouldSetPanResponderCapture: () => Platform.OS !== 'web',
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (evt) => {
-          onScrubStateChange?.(true);
-          setIsScrubbing(true);
+          const fallbackRatio = Math.max(
+            0,
+            Math.min(1, (evt.nativeEvent.locationX ?? 0) / Math.max(1, trackWidthRef.current)),
+          );
+          scrubRatioRef.current = fallbackRatio;
+          onScrubStart(fallbackRatio);
           trackRef.current?.measureInWindow(
             (x: number, _y: number, measuredW: number) => {
               if (measuredW > 0) {
@@ -244,7 +100,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
                 setTrackWidth(measuredW);
               }
               trackPageXRef.current = x;
-              const initial = Math.max(
+              const precise = Math.max(
                 0,
                 Math.min(
                   1,
@@ -252,41 +108,29 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
                     Math.max(1, measuredW || trackWidthRef.current),
                 ),
               );
-              scrubRatioRef.current = initial;
-              setScrubRatio(initial);
+              scrubRatioRef.current = precise;
+              onScrubMove(precise);
             },
           );
-          const fallbackRatio = Math.max(
-            0,
-            Math.min(1, (evt.nativeEvent.locationX ?? 0) / Math.max(1, trackWidthRef.current)),
-          );
-          scrubRatioRef.current = fallbackRatio;
-          setScrubRatio(fallbackRatio);
         },
         onPanResponderMove: (evt) => {
           const next = computeRatioFromClientX(evt.nativeEvent.pageX);
           scrubRatioRef.current = next;
-          setScrubRatio(next);
+          onScrubMove(next);
         },
         onPanResponderRelease: (evt) => {
           const next = computeRatioFromClientX(evt.nativeEvent.pageX);
-          commitRatio(next);
-          setScrubRatio(null);
-          setIsScrubbing(false);
-          onScrubStateChange?.(false);
+          scrubRatioRef.current = next;
+          onScrubEnd(next);
           triggerLightHaptic();
         },
         onPanResponderTerminate: () => {
-          commitRatio(scrubRatioRef.current);
-          setScrubRatio(null);
-          setIsScrubbing(false);
-          onScrubStateChange?.(false);
+          onScrubEnd(scrubRatioRef.current);
         },
       }),
-    [commitRatio, computeRatioFromClientX, onScrubStateChange],
+    [computeRatioFromClientX, onScrubEnd, onScrubMove, onScrubStart],
   );
 
-  // Web pointer drag bridge ensures smooth mouse & touch scrubbing without parent swipe conflict
   const handleWebPointerDown = useCallback(
     (e: unknown) => {
       if (Platform.OS !== 'web') return;
@@ -302,28 +146,24 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
       const startX = evt.clientX ?? evt.nativeEvent?.pageX ?? 0;
       const initial = computeRatioFromClientX(startX);
       scrubRatioRef.current = initial;
-      setScrubRatio(initial);
-      setIsScrubbing(true);
-      onScrubStateChange?.(true);
+      onScrubStart(initial);
 
       const handleMove = (moveEvt: PointerEvent) => {
         moveEvt.stopPropagation();
         const next = computeRatioFromClientX(moveEvt.clientX);
         scrubRatioRef.current = next;
-        setScrubRatio(next);
+        onScrubMove(next);
       };
 
       const finish = (upEvt?: PointerEvent) => {
         if (upEvt) {
           upEvt.stopPropagation();
           const finalRatio = computeRatioFromClientX(upEvt.clientX);
-          commitRatio(finalRatio);
+          scrubRatioRef.current = finalRatio;
+          onScrubEnd(finalRatio);
         } else {
-          commitRatio(scrubRatioRef.current);
+          onScrubEnd(scrubRatioRef.current);
         }
-        setScrubRatio(null);
-        setIsScrubbing(false);
-        onScrubStateChange?.(false);
         window.removeEventListener('pointermove', handleMove);
         window.removeEventListener('pointerup', finish);
         window.removeEventListener('pointercancel', finish);
@@ -333,10 +173,10 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
       window.addEventListener('pointerup', finish);
       window.addEventListener('pointercancel', finish);
     },
-    [commitRatio, computeRatioFromClientX, onScrubStateChange],
+    [computeRatioFromClientX, onScrubEnd, onScrubMove, onScrubStart],
   );
 
-  const handleTrackLayout = (e: LayoutChangeEvent) => {
+  const handleLayout = (e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
     if (w > 0) {
       trackWidthRef.current = w;
@@ -344,16 +184,288 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
     }
   };
 
-  const eqStyle1 = useAnimatedStyle(() => ({
-    height: !isActive || isPaused ? 4 : Math.round(4 + eq1.value * 8),
-  }));
-  const eqStyle2 = useAnimatedStyle(() => ({
-    height: !isActive || isPaused ? 7 : Math.round(4 + eq2.value * 8),
-  }));
-  const centerPulseStyle = useAnimatedStyle(() => ({
-    opacity: isPaused ? 0.96 : pulseOpacity.value,
-    transform: [{ scale: pulseScale.value }],
-  }));
+  const clamped = Math.max(0, Math.min(1, currentRatio));
+  const fillWidthPx = Math.max(0, Math.min(trackWidth, clamped * trackWidth));
+
+  return (
+    <View
+      testID="video-seek-bar"
+      ref={trackRef}
+      onLayout={handleLayout}
+      {...panResponder.panHandlers}
+      {...(Platform.OS === 'web'
+        ? ({
+            onPointerDown: handleWebPointerDown,
+            onMouseDown: (e: { stopPropagation?: () => void }) =>
+              e.stopPropagation?.(),
+          } as Record<string, unknown>)
+        : {})}
+      style={[
+        styles.seekHitArea,
+        Platform.OS === 'web' &&
+          ({ touchAction: 'none', userSelect: 'none' } as unknown as ViewStyle),
+      ]}
+      accessibilityRole="adjustable"
+      accessibilityLabel="Video timeline scrubber"
+      accessibilityValue={{
+        min: 0,
+        max: durationSec,
+        now: currentSec,
+      }}
+    >
+      <View style={styles.seekTrackBg}>
+        <View
+          style={[
+            styles.seekTrackFill,
+            { width: `${Math.round(clamped * 1000) / 10}%` },
+          ]}
+        />
+      </View>
+      <View
+        pointerEvents="none"
+        style={[
+          styles.seekThumb,
+          isScrubbing && styles.seekThumbActive,
+          { left: Math.max(-6, fillWidthPx - (isScrubbing ? 8 : 6)) },
+        ]}
+      />
+    </View>
+  );
+};
+
+interface InteractiveVideoPlayerProps {
+  dropId?: string;
+  uri?: string;
+  backdropGradient: readonly [string, string, string];
+  durationSec: number;
+  aspectRatio?: number;
+  maxWidth: number;
+  maxHeight?: number;
+  edgeToEdge?: boolean;
+  showAmbientGlow?: boolean;
+  isActive: boolean;
+  isMuted: boolean;
+  onToggleMute: () => void;
+  shouldSuppressTap?: () => boolean;
+  onScrubStateChange?: (isScrubbing: boolean) => void;
+  onOpenFullscreen?: (snapshot: VideoPlaybackSnapshot) => void;
+  syncSignal?: VideoSyncSignal | null;
+  splashReplayKey?: number;
+  testID?: string;
+}
+
+export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = React.memo(({
+  dropId,
+  uri,
+  backdropGradient,
+  durationSec,
+  aspectRatio = 16 / 9,
+  maxWidth,
+  maxHeight,
+  edgeToEdge = false,
+  showAmbientGlow = false,
+  isActive,
+  isMuted,
+  onToggleMute,
+  shouldSuppressTap,
+  onScrubStateChange,
+  onOpenFullscreen,
+  syncSignal,
+  splashReplayKey = 0,
+  testID = 'interactive-video-player',
+}) => {
+  const safeDurationSec = Math.max(1, Math.round(durationSec));
+  const durationMs = safeDurationSec * 1000;
+  const safeRatio = aspectRatio > 0 ? aspectRatio : 16 / 9;
+
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [showControls, setShowControls] = useState(false);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const [scrubRatio, setScrubRatio] = useState<number | null>(null);
+
+  const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const lastTickRef = useRef(Date.now());
+  const elapsedRef = useRef(0);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAppliedSyncRef = useRef<number>(0);
+
+  elapsedRef.current = elapsedMs;
+
+  const clearAutoHideTimer = useCallback(() => {
+    if (hideTimerRef.current) {
+      clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleAutoHide = useCallback(() => {
+    clearAutoHideTimer();
+    hideTimerRef.current = setTimeout(() => {
+      setShowControls(false);
+    }, 2500);
+  }, [clearAutoHideTimer]);
+
+  useEffect(() => {
+    setImageLoaded(false);
+    setImageFailed(false);
+    setIsPaused(false);
+    setElapsedMs(0);
+    setPlaybackRate(1);
+    setShowControls(false);
+    setScrubRatio(null);
+    setIsScrubbing(false);
+    clearAutoHideTimer();
+  }, [clearAutoHideTimer, dropId, durationMs, uri]);
+
+  useEffect(() => {
+    if (splashReplayKey > 0) {
+      setIsPaused(false);
+      setElapsedMs(0);
+      setShowControls(false);
+    }
+  }, [splashReplayKey]);
+
+  // Apply seamless timestamp + pause + rate sync returning from Fullscreen Cinema
+  useEffect(() => {
+    if (
+      syncSignal &&
+      dropId &&
+      syncSignal.dropId === dropId &&
+      syncSignal.ts !== lastAppliedSyncRef.current
+    ) {
+      lastAppliedSyncRef.current = syncSignal.ts;
+      setElapsedMs(Math.max(0, Math.min(durationMs - 1, syncSignal.elapsedMs)));
+      setIsPaused(syncSignal.isPaused);
+      setPlaybackRate(syncSignal.playbackRate);
+      if (syncSignal.isPaused) {
+        clearAutoHideTimer();
+        setShowControls(true);
+      }
+    }
+  }, [clearAutoHideTimer, dropId, durationMs, syncSignal]);
+
+  // Auto-hide controls 2.5s after play starts or user interacts while playing
+  useEffect(() => {
+    if (isPaused || isScrubbing) {
+      clearAutoHideTimer();
+      return;
+    }
+    if (showControls && isActive) {
+      scheduleAutoHide();
+      return () => clearAutoHideTimer();
+    }
+    clearAutoHideTimer();
+    return undefined;
+  }, [clearAutoHideTimer, isActive, isPaused, isScrubbing, scheduleAutoHide, showControls]);
+
+  // Real-time simulated playback ticking ONLY on visible centered active slide
+  useEffect(() => {
+    const shouldPlay = isActive && !isPaused && !isScrubbing;
+    if (!shouldPlay) return undefined;
+
+    lastTickRef.current = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const delta = (now - lastTickRef.current) * playbackRate;
+      lastTickRef.current = now;
+      setElapsedMs((prev) => (prev + delta) % durationMs);
+    }, 200);
+
+    return () => clearInterval(timer);
+  }, [durationMs, isActive, isPaused, isScrubbing, playbackRate]);
+
+  useEffect(() => {
+    return () => {
+      clearAutoHideTimer();
+      onScrubStateChange?.(false);
+    };
+  }, [clearAutoHideTimer, onScrubStateChange]);
+
+  // Compute exact natural 16:9 / 4:3 dimensions without forcing vertical crops
+  const { frameWidth, frameHeight } = useMemo(() => {
+    const rawW = Math.max(200, maxWidth);
+    const rawH = Math.round(rawW / safeRatio);
+    if (maxHeight && rawH > maxHeight) {
+      if (edgeToEdge) {
+        return { frameWidth: rawW, frameHeight: Math.max(130, maxHeight) };
+      }
+      const clampedH = Math.max(120, maxHeight);
+      const clampedW = Math.min(rawW, Math.round(clampedH * safeRatio));
+      return {
+        frameWidth: clampedW,
+        frameHeight: Math.round(clampedW / safeRatio),
+      };
+    }
+    return { frameWidth: rawW, frameHeight: rawH };
+  }, [edgeToEdge, maxHeight, maxWidth, safeRatio]);
+
+  const controlsVisible = showControls || isPaused || isScrubbing;
+
+  const handleSurfacePressIn = (e: GestureResponderEvent) => {
+    const { pageX, pageY } = e.nativeEvent;
+    pressOriginRef.current = { x: pageX, y: pageY };
+  };
+
+  const handleSurfacePress = (e: GestureResponderEvent) => {
+    if (shouldSuppressTap?.()) return;
+    const origin = pressOriginRef.current;
+    pressOriginRef.current = null;
+    if (origin) {
+      const dx = Math.abs(e.nativeEvent.pageX - origin.x);
+      const dy = Math.abs(e.nativeEvent.pageY - origin.y);
+      if (dx > 8 || dy > 8) return;
+    }
+    triggerLightHaptic();
+    if (isPaused) {
+      // If paused, tapping surface resumes and schedules auto-hide cleanly
+      setIsPaused(false);
+      setShowControls(true);
+      return;
+    }
+    setShowControls((prev) => !prev);
+  };
+
+  const handleTogglePlayPause = () => {
+    triggerLightHaptic();
+    setIsPaused((prev) => {
+      const nextPaused = !prev;
+      setShowControls(true);
+      return nextPaused;
+    });
+  };
+
+  const handleScrubStart = useCallback(
+    (ratio: number) => {
+      clearAutoHideTimer();
+      setShowControls(true);
+      setIsScrubbing(true);
+      setScrubRatio(ratio);
+      onScrubStateChange?.(true);
+    },
+    [clearAutoHideTimer, onScrubStateChange],
+  );
+
+  const handleScrubMove = useCallback((ratio: number) => {
+    setScrubRatio(ratio);
+  }, []);
+
+  const handleScrubEnd = useCallback(
+    (ratio: number) => {
+      const clamped = Math.max(0, Math.min(1, ratio));
+      setElapsedMs(Math.round(clamped * durationMs));
+      setScrubRatio(null);
+      setIsScrubbing(false);
+      onScrubStateChange?.(false);
+      if (!isPaused) {
+        scheduleAutoHide();
+      }
+    },
+    [durationMs, isPaused, onScrubStateChange, scheduleAutoHide],
+  );
 
   const currentRatio =
     scrubRatio !== null
@@ -363,28 +475,36 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
     safeDurationSec,
     Math.floor((currentRatio * durationMs + 250) / 1000),
   );
-  const fillWidthPx = Math.max(0, Math.min(trackWidth, currentRatio * trackWidth));
-  const isCompact = variant === 'compact';
+  const ambientTintTop = backdropGradient[0] ?? '#16161C';
+  const ambientTintBottom = backdropGradient[1] ?? '#101014';
 
   return (
-    <View style={[styles.container, { width: frameWidth }]} testID={testID}>
-      {/* Natural Aspect Ratio Rounded Video Frame */}
-      <Pressable
-        onPressIn={handleFramePressIn}
-        onPress={handleFramePress}
+    <View style={[styles.stageRoot, { width: frameWidth }]} testID={testID}>
+      {/* Subtle Ambient Cinema Glow bleeding smoothly above & below the stage */}
+      {showAmbientGlow && (
+        <>
+          <LinearGradient
+            colors={['rgba(9, 9, 11, 0)', `${ambientTintTop}66`]}
+            locations={[0, 1]}
+            style={[styles.ambientGlowTop, { width: frameWidth }]}
+            pointerEvents="none"
+          />
+          <LinearGradient
+            colors={[`${ambientTintBottom}5C`, 'rgba(9, 9, 11, 0)']}
+            locations={[0, 1]}
+            style={[styles.ambientGlowBottom, { width: frameWidth }]}
+            pointerEvents="none"
+          />
+        </>
+      )}
+
+      {/* Natural Aspect-Ratio Video Container */}
+      <View
         style={[
           styles.videoFrame,
-          {
-            width: frameWidth,
-            height: frameHeight,
-          },
+          edgeToEdge ? styles.videoFrameEdge : styles.videoFrameRounded,
+          { width: frameWidth, height: frameHeight },
         ]}
-        accessibilityRole="button"
-        accessibilityLabel={
-          isPaused
-            ? `Resume video, ${formatDurationMMSS(safeDurationSec)}`
-            : `Pause video, ${formatDurationMMSS(safeDurationSec)}`
-        }
       >
         <LinearGradient colors={backdropGradient} style={StyleSheet.absoluteFill} />
 
@@ -398,7 +518,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
           />
         ) : (
           <View style={styles.fallbackStage}>
-            <LandscapeVideoIcon size={28} color={COLORS.zincLight} />
+            <LandscapeVideoIcon size={30} color={COLORS.zincLight} />
           </View>
         )}
 
@@ -406,140 +526,170 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
           <View style={styles.loadingVeil} pointerEvents="none" />
         )}
 
-        {/* Top-Left Crisp VIDEO Pill (Clearly distinguishes Video from looping Reel) */}
-        <View style={styles.videoTagPill} pointerEvents="none">
-          <View style={styles.eqMiniRow}>
-            <Animated.View style={[styles.eqMiniBar, eqStyle1]} />
-            <Animated.View style={[styles.eqMiniBar, eqStyle2]} />
-          </View>
-          <Text style={styles.videoTagText}>
-            {isPaused ? 'PAUSED' : 'VIDEO'}
-          </Text>
-        </View>
-
-        {/* Center Play / Pause Indicator */}
-        <View style={styles.centerOverlay} pointerEvents="none">
-          <Animated.View
-            style={[
-              styles.centerPlayCircle,
-              isCompact && styles.centerPlayCircleCompact,
-              centerPulseStyle,
-            ]}
-          >
-            {isPaused ? (
-              <PlayBadgeIcon size={isCompact ? 19 : 24} color={COLORS.white} />
-            ) : (
-              <PauseIcon size={isCompact ? 18 : 22} color={COLORS.white} />
-            )}
-          </Animated.View>
-        </View>
-      </Pressable>
-
-      {/* Interactive Controls & Gesture-Safe Seek Bar Directly Below Video */}
-      <View
-        testID="video-seek-bar"
-        style={[
-          styles.controlsBar,
-          isCompact && styles.controlsBarCompact,
-          Platform.OS === 'web' &&
-            ({ touchAction: 'none', userSelect: 'none' } as unknown as ViewStyle),
-        ]}
-      >
+        {/* Full-Surface Tap Layer to Toggle Controls (swipe-safe) */}
         <Pressable
-          onPress={() => handleTogglePlayPause(true)}
-          hitSlop={6}
-          style={({ pressed }) => [
-            styles.controlIconBtn,
-            pressed && styles.pressedSoft,
+          testID="video-tap-surface"
+          onPressIn={handleSurfacePressIn}
+          onPress={handleSurfacePress}
+          style={[
+            styles.tapSurface,
+            Platform.OS === 'web' &&
+              ({ outlineStyle: 'none', touchAction: 'auto' } as unknown as ViewStyle),
           ]}
           accessibilityRole="button"
-          accessibilityLabel={isPaused ? 'Play video' : 'Pause video'}
-        >
-          {isPaused ? (
-            <PlayBadgeIcon size={15} color={COLORS.white} />
-          ) : (
-            <PauseIcon size={14} color={COLORS.white} />
-          )}
-        </Pressable>
+          accessibilityLabel={
+            controlsVisible
+              ? 'Hide video controls'
+              : `Show video controls, ${formatDurationMMSS(safeDurationSec)}`
+          }
+        />
 
-        {/* Horizontal Draggable Seek Bar / Scrubber */}
-        <View
-          ref={trackRef}
-          onLayout={handleTrackLayout}
-          {...panResponder.panHandlers}
-          {...(Platform.OS === 'web'
-            ? ({
-                onPointerDown: handleWebPointerDown,
-                onMouseDown: (e: { stopPropagation?: () => void }) =>
-                  e.stopPropagation?.(),
-              } as Record<string, unknown>)
-            : {})}
-          style={styles.seekHitArea}
-          accessibilityRole="adjustable"
-          accessibilityLabel="Video timeline scrubber"
-          accessibilityValue={{
-            min: 0,
-            max: safeDurationSec,
-            now: currentSec,
-          }}
-        >
-          <View style={styles.seekTrackBg}>
+        {/* PLAYING IDLE STATE: Clean Cinema View with razor-thin 2.5px coral line flush along bottom */}
+        {!controlsVisible && (
+          <View style={styles.idleProgressTrack} pointerEvents="none">
             <View
               style={[
-                styles.seekTrackFill,
+                styles.idleProgressFill,
                 { width: `${Math.round(currentRatio * 1000) / 10}%` },
               ]}
             />
           </View>
-          <View
-            pointerEvents="none"
-            style={[
-              styles.seekThumb,
-              isScrubbing && styles.seekThumbActive,
-              { left: Math.max(-7, fillWidthPx - (isScrubbing ? 9 : 7)) },
-            ]}
-          />
-        </View>
+        )}
 
-        <Text style={[styles.timeReadout, isCompact && styles.timeReadoutCompact]}>
-          {formatDurationMMSS(currentSec)} / {formatDurationMMSS(safeDurationSec)}
-        </Text>
+        {/* ACTIVE CONTROLS OVERLAY (Auto-hides 2.5s while playing; stays visible while paused) */}
+        {controlsVisible && (
+          <View style={styles.controlsOverlay} pointerEvents="box-none">
+            <LinearGradient
+              colors={[
+                'rgba(0, 0, 0, 0.14)',
+                'rgba(0, 0, 0, 0.08)',
+                'rgba(0, 0, 0, 0.72)',
+              ]}
+              locations={[0, 0.45, 1]}
+              style={StyleSheet.absoluteFill}
+              pointerEvents="none"
+            />
 
-        <Pressable
-          onPress={() => {
-            triggerLightHaptic();
-            onToggleMute();
-          }}
-          hitSlop={6}
-          style={({ pressed }) => [
-            styles.controlIconBtn,
-            pressed && styles.pressedSoft,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={isMuted ? 'Unmute video' : 'Mute video'}
-        >
-          {isMuted ? (
-            <VolumeMutedIcon size={15} color={COLORS.zincLight} />
-          ) : (
-            <VolumeActiveIcon size={15} color={COLORS.coralGlow} />
-          )}
-        </Pressable>
+            {/* Single Center 52px Translucent Play / Pause Circle */}
+            <View style={styles.centerBtnWrap} pointerEvents="box-none">
+              <Pressable
+                testID="video-center-play-btn"
+                onPress={handleTogglePlayPause}
+                hitSlop={10}
+                style={({ pressed }) => [
+                  styles.centerPlayCircle,
+                  pressed && styles.pressedSoft,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={isPaused ? 'Play video' : 'Pause video'}
+              >
+                {isPaused ? (
+                  <PlayBadgeIcon size={22} color={COLORS.white} />
+                ) : (
+                  <PauseIcon size={21} color={COLORS.white} />
+                )}
+              </Pressable>
+            </View>
+
+            {/* Bottom In-Frame Scrubber + Timestamp + Mute + Fullscreen */}
+            <View style={styles.bottomInFrameBar} pointerEvents="box-none">
+              <VideoSeekBar
+                currentRatio={currentRatio}
+                durationSec={safeDurationSec}
+                currentSec={currentSec}
+                isScrubbing={isScrubbing}
+                onScrubStart={handleScrubStart}
+                onScrubMove={handleScrubMove}
+                onScrubEnd={handleScrubEnd}
+              />
+
+              <View style={styles.bottomMetaRow} pointerEvents="box-none">
+                <Text style={styles.timeReadout}>
+                  {formatDurationMMSS(currentSec)} / {formatDurationMMSS(safeDurationSec)}
+                </Text>
+
+                <View style={styles.rightIconGroup}>
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      onToggleMute();
+                      if (!isPaused) scheduleAutoHide();
+                    }}
+                    style={({ pressed }) => [
+                      styles.inFrameActionBtn,
+                      pressed && styles.pressedSoft,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={isMuted ? 'Unmute video' : 'Mute video'}
+                  >
+                    {isMuted ? (
+                      <VolumeMutedIcon size={17} color={COLORS.white} />
+                    ) : (
+                      <VolumeActiveIcon size={17} color={COLORS.coralGlow} />
+                    )}
+                  </Pressable>
+
+                  {onOpenFullscreen && (
+                    <Pressable
+                      testID="video-fullscreen-btn"
+                      onPress={() => {
+                        triggerLightHaptic();
+                        onOpenFullscreen({
+                          elapsedMs: elapsedRef.current,
+                          isPaused,
+                          playbackRate,
+                        });
+                      }}
+                      style={({ pressed }) => [
+                        styles.inFrameActionBtn,
+                        pressed && styles.pressedSoft,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Open fullscreen video"
+                    >
+                      <FullscreenExpandIcon size={17} color={COLORS.white} />
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+            </View>
+          </View>
+        )}
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
-  container: {
+  stageRoot: {
     alignSelf: 'center',
+    position: 'relative',
+  },
+  ambientGlowTop: {
+    position: 'absolute',
+    top: -46,
+    left: 0,
+    height: 46,
+  },
+  ambientGlowBottom: {
+    position: 'absolute',
+    bottom: -48,
+    left: 0,
+    height: 48,
   },
   videoFrame: {
-    borderRadius: 14,
     overflow: 'hidden',
-    backgroundColor: '#0E0E12',
+    backgroundColor: '#09090B',
+    position: 'relative',
+  },
+  videoFrameEdge: {
+    borderRadius: 0,
+    borderWidth: 0,
+  },
+  videoFrameRounded: {
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
-    position: 'relative',
   },
   videoPoster: {
     width: '100%',
@@ -558,97 +708,94 @@ const styles = StyleSheet.create({
     bottom: 0,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
   },
-  videoTagPill: {
-    position: 'absolute',
-    top: 10,
-    left: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: 'rgba(9, 9, 11, 0.74)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
-  },
-  eqMiniRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 2,
-    height: 12,
-  },
-  eqMiniBar: {
-    width: 2.2,
-    borderRadius: 1.5,
-    backgroundColor: COLORS.coral,
-  },
-  videoTagText: {
-    fontFamily: FONTS.bold,
-    fontSize: 10,
-    letterSpacing: 0.7,
-    color: COLORS.white,
-  },
-  centerOverlay: {
+  tapSurface: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
+    zIndex: 4,
+  },
+  idleProgressTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 2.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    zIndex: 6,
+  },
+  idleProgressFill: {
+    height: '100%',
+    backgroundColor: COLORS.coral,
+  },
+  controlsOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 10,
+    justifyContent: 'space-between',
+  },
+  centerBtnWrap: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingTop: 22,
   },
   centerPlayCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: 'rgba(18, 18, 22, 0.72)',
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: 'rgba(18, 18, 22, 0.66)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.24)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  centerPlayCircleCompact: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  bottomInFrameBar: {
+    paddingHorizontal: 14,
+    paddingBottom: 6,
   },
-  controlsBar: {
-    marginTop: 8,
-    minHeight: 40,
-    borderRadius: 12,
-    paddingHorizontal: 6,
-    backgroundColor: 'rgba(18, 18, 22, 0.84)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+  bottomMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    marginTop: -2,
   },
-  controlsBarCompact: {
-    marginTop: 6,
-    minHeight: 36,
-    paddingHorizontal: 4,
-    gap: 4,
+  timeReadout: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 12,
+    color: COLORS.white,
+    fontVariant: ['tabular-nums'],
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
-  controlIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+  rightIconGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  inFrameActionBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   seekHitArea: {
-    flex: 1,
-    height: 36,
+    width: '100%',
+    height: 28,
     justifyContent: 'center',
     position: 'relative',
     cursor: Platform.OS === 'web' ? ('pointer' as unknown as undefined) : undefined,
   },
   seekTrackBg: {
-    height: 4,
+    height: 3.5,
     borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.20)',
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
     overflow: 'hidden',
   },
   seekTrackFill: {
@@ -658,34 +805,24 @@ const styles = StyleSheet.create({
   },
   seekThumb: {
     position: 'absolute',
-    top: 11,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: COLORS.white,
+    top: 8,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: COLORS.coral,
     borderWidth: 2,
-    borderColor: COLORS.coral,
+    borderColor: COLORS.white,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.4,
-    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.45,
+    shadowRadius: 3,
     elevation: 4,
   },
   seekThumbActive: {
-    top: 9,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-  },
-  timeReadout: {
-    fontFamily: FONTS.semiBold,
-    fontSize: 11,
-    color: COLORS.zincLight,
-    fontVariant: ['tabular-nums'],
-    paddingHorizontal: 2,
-  },
-  timeReadoutCompact: {
-    fontSize: 10.5,
+    top: 6,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
   },
   pressedSoft: {
     opacity: 0.78,

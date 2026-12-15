@@ -1,5 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
+  Image,
   Keyboard,
   Platform,
   Pressable,
@@ -8,887 +11,1353 @@ import {
   Text,
   TextInput,
   View,
-  useWindowDimensions,
 } from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withTiming,
-} from 'react-native-reanimated';
 import { EdgeInsets } from 'react-native-safe-area-context';
-import { CtaCategory, CtaChannel } from '../types/loom';
-import { COLORS, FONTS } from '../theme/tokens';
-import { LoomMark } from '../components/brand/LoomMark';
-import { DropThumbnailContent } from '../components/common/DropThumbnailContent';
-import { GlassSurface } from '../components/common/GlassSurface';
-import { TuneInLoomButton } from '../components/common/RelationshipControls';
 import {
+  FollowCreatorButton,
+  TuneInLoomButton,
+} from '../components/common/RelationshipControls';
+import { SmoothPressable } from '../components/common/SmoothPressable';
+import {
+  CreatorCatalogueCard,
+  LoomCatalogueCard,
+} from '../components/discover/DiscoverCards';
+import { DiscoverCatalogueModalPayload } from '../components/discover/DiscoverCatalogueModal';
+import { HorizontalCatalogueRail } from '../components/discover/HorizontalCatalogueRail';
+import {
+  ClockIcon,
   CloseIcon,
-  MixedLayersIcon,
-  PlayBadgeIcon,
+  PlusIcon,
+  RefreshIcon,
   SearchIcon,
-  SignalWaveIcon,
 } from '../components/icons/LoomIcons';
+import {
+  buildDiscoverCreatorsDirectory,
+  DiscoverCreatorItem,
+} from '../data/creatorProfiles';
+import { COLORS, FONTS } from '../theme/tokens';
+import { CtaCategory, CtaChannel, DiscoverTabFilter } from '../types/loom';
+import { CTA_CATEGORIES } from '../utils/ctaMatcher';
+import {
+  buildForYouEntries,
+  findHighlightRange,
+  searchDiscoverCatalogue,
+} from '../utils/discoverSearch';
+import { formatCompactCount } from '../utils/format';
 import { triggerLightHaptic } from '../utils/haptics';
-
-type DiscoverFilter = 'All' | CtaCategory;
-
-const DISCOVER_FILTERS: DiscoverFilter[] = [
-  'All',
-  'Trending',
-  'Fun',
-  'Lifestyle',
-  'Opinion',
-  'City',
-];
 
 interface DiscoverScreenProps {
   insets: EdgeInsets;
   navHeight: number;
   channelsData: CtaChannel[];
+  sparkedMap: Record<string, boolean>;
+  followedCreators: string[];
   tunedInLoomIds: string[];
+  currentUserHandle: string | null;
+  recentSearches: string[];
+  dismissedDiscoverIds: string[];
+  onAddRecentSearch: (term: string) => void;
+  onRemoveRecentSearch: (term: string) => void;
+  onClearRecentSearches: () => void;
+  onDismissDiscoverItem: (dismissKey: string) => void;
+  onOpenSeeAll: (payload: DiscoverCatalogueModalPayload) => void;
   onSelectCta: (channel: CtaChannel) => void;
+  onOpenCreatorProfile: (handle: string) => void;
+  onToggleFollow: (handle: string) => void;
   onToggleTuneIn: (channel: CtaChannel) => void;
   onLaunchFromSearch: (prefillTitle: string) => void;
 }
 
-/** Every Loom accepts all four formats — badges must never claim a lock. */
-const OpenFormatChip: React.FC = () => (
-  <View style={styles.cardFormatBadge}>
-    <MixedLayersIcon size={11} color={COLORS.coralGlow} />
-    <Text style={styles.cardFormatText}>OPEN FORMAT · 📷 🎬 ✍️</Text>
-  </View>
-);
+const QUICK_CATEGORIES: ReadonlyArray<'All' | CtaCategory> = [
+  'All',
+  ...CTA_CATEGORIES,
+];
 
-export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
+const HighlightedText: React.FC<{
+  text: string;
+  query: string;
+  style: object;
+  highlightStyle: object;
+}> = ({ text, query, style, highlightStyle }) => {
+  const range = findHighlightRange(text, query);
+  if (!range) {
+    return (
+      <Text style={style} numberOfLines={1}>
+        {text}
+      </Text>
+    );
+  }
+  const before = text.slice(0, range.start);
+  const match = text.slice(range.start, range.end);
+  const after = text.slice(range.end);
+  return (
+    <Text style={style} numberOfLines={1}>
+      {before}
+      <Text style={highlightStyle}>{match}</Text>
+      {after}
+    </Text>
+  );
+};
+
+export const DiscoverScreen: React.FC<DiscoverScreenProps> = React.memo(({
   insets,
   navHeight,
   channelsData,
+  sparkedMap,
+  followedCreators,
   tunedInLoomIds,
+  currentUserHandle,
+  recentSearches,
+  dismissedDiscoverIds,
+  onAddRecentSearch,
+  onRemoveRecentSearch,
+  onClearRecentSearches,
+  onDismissDiscoverItem,
+  onOpenSeeAll,
   onSelectCta,
+  onOpenCreatorProfile,
+  onToggleFollow,
   onToggleTuneIn,
   onLaunchFromSearch,
 }) => {
-  const { width } = useWindowDimensions();
-
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedFilter, setSelectedFilter] = useState<DiscoverFilter>('All');
+  const [query, setQuery] = useState('');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<'All' | CtaCategory>(
+    'All',
+  );
+  const [searchFilter, setSearchFilter] = useState<DiscoverTabFilter>('all');
+  const [worthSeed, setWorthSeed] = useState(0);
+  const refreshAnim = useRef(new Animated.Value(0)).current;
 
-  const pulseScale = useSharedValue(1);
+  const dismissedSet = useMemo(
+    () => new Set(dismissedDiscoverIds),
+    [dismissedDiscoverIds],
+  );
 
-  useEffect(() => {
-    pulseScale.value = withRepeat(
-      withSequence(
-        withTiming(1.35, { duration: 850, easing: Easing.inOut(Easing.quad) }),
-        withTiming(1.0, { duration: 850, easing: Easing.inOut(Easing.quad) }),
+  const creatorsDirectory = useMemo(
+    () =>
+      buildDiscoverCreatorsDirectory(
+        channelsData,
+        sparkedMap,
+        followedCreators,
+        currentUserHandle,
       ),
-      -1,
-      false,
+    [channelsData, sparkedMap, followedCreators, currentUserHandle],
+  );
+
+  const categoryFilteredChannels = useMemo(() => {
+    if (selectedCategory === 'All') return channelsData;
+    const filtered = channelsData.filter(
+      (ch) => (ch.category || 'Trending') === selectedCategory,
     );
-  }, [pulseScale]);
+    return filtered.length > 0 ? filtered : channelsData;
+  }, [channelsData, selectedCategory]);
 
-  const pulseDotStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pulseScale.value }],
-  }));
+  const loomsToTuneInto = useMemo(
+    () =>
+      [...categoryFilteredChannels]
+        .filter((c) => !dismissedSet.has(`loom:${c.id}`))
+        .sort((a, b) => a.trendingRank - b.trendingRank),
+    [categoryFilteredChannels, dismissedSet],
+  );
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const architectsAndCreators = useMemo(
+    () =>
+      creatorsDirectory.filter(
+        (c) => !dismissedSet.has(`creator:${c.handle}`),
+      ),
+    [creatorsDirectory, dismissedSet],
+  );
 
-  const filteredChannels = useMemo(() => {
-    const byCategory = channelsData.filter((ch) => {
-      if (selectedFilter === 'All') return true;
-      if (selectedFilter === 'Trending') {
-        return ch.category === 'Trending' || ch.trendingRank <= 3;
-      }
-      return ch.category === selectedFilter;
-    });
+  const worthExploringEntries = useMemo(
+    () =>
+      buildForYouEntries(
+        categoryFilteredChannels,
+        creatorsDirectory,
+        dismissedSet,
+        worthSeed,
+      ),
+    [categoryFilteredChannels, creatorsDirectory, dismissedSet, worthSeed],
+  );
 
-    const bySearch = normalizedQuery
-      ? byCategory.filter((ch) => {
-          const haystack = [
-            ch.title,
-            ch.instruction ?? '',
-            ch.category ?? '',
-            ch.architectHandle,
-          ]
-            .join(' ')
-            .toLowerCase();
-          return haystack.includes(normalizedQuery);
-        })
-      : byCategory;
+  const trimmedQuery = query.trim();
+  const isSearching = trimmedQuery.length > 0;
 
-    // Prioritize newly launched Looms right after #1 trending spotlight
-    return [...bySearch].sort((a, b) => {
-      if (a.freshRank < 1 && b.freshRank >= 1) return -1;
-      if (b.freshRank < 1 && a.freshRank >= 1) return 1;
-      return a.trendingRank - b.trendingRank;
-    });
-  }, [channelsData, normalizedQuery, selectedFilter]);
+  const searchResults = useMemo(
+    () =>
+      searchDiscoverCatalogue(
+        query,
+        channelsData,
+        creatorsDirectory,
+        dismissedSet,
+      ),
+    [query, channelsData, creatorsDirectory, dismissedSet],
+  );
 
-  const showSpotlight =
-    normalizedQuery === '' &&
-    (selectedFilter === 'All' || selectedFilter === 'Trending') &&
-    filteredChannels.length > 0;
+  const showLoomsInResults =
+    searchFilter === 'all' || searchFilter === 'looms';
+  const showCreatorsInResults =
+    searchFilter === 'all' || searchFilter === 'creators';
 
-  // #1 hottest CTA (lowest trendingRank)
-  const spotlightChannel = useMemo(() => {
-    if (!showSpotlight) return null;
-    return [...filteredChannels].sort(
-      (a, b) => a.trendingRank - b.trendingRank,
-    )[0];
-  }, [filteredChannels, showSpotlight]);
+  const visibleExactLooms = showLoomsInResults
+    ? searchResults.exactLooms
+    : [];
+  const visibleExactCreators = showCreatorsInResults
+    ? searchResults.exactCreators
+    : [];
+  const hasAnyExact =
+    visibleExactLooms.length > 0 || visibleExactCreators.length > 0;
 
-  const gridChannels = useMemo(() => {
-    if (!spotlightChannel) return filteredChannels;
-    return filteredChannels.filter((ch) => ch.id !== spotlightChannel.id);
-  }, [filteredChannels, spotlightChannel]);
+  const refreshRotation = refreshAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
 
-  const cardWidth = Math.floor((width - 32 - 12) / 2);
-  const upperQuery = searchQuery.trim().toUpperCase();
-
-  const handleCardPress = (channel: CtaChannel) => {
+  const handleSelectRecent = (term: string) => {
     triggerLightHaptic();
+    setQuery(term);
+    onAddRecentSearch(term);
     Keyboard.dismiss();
-    onSelectCta(channel);
+    setIsSearchFocused(false);
   };
 
-  const spotlightTopDrop = spotlightChannel?.drops[0];
+  const handleSubmitSearch = () => {
+    if (trimmedQuery) {
+      onAddRecentSearch(trimmedQuery);
+    }
+    Keyboard.dismiss();
+    setIsSearchFocused(false);
+  };
+
+  const handleOpenLoomFromSearch = (ch: CtaChannel) => {
+    if (trimmedQuery) {
+      onAddRecentSearch(trimmedQuery);
+    }
+    onSelectCta(ch);
+  };
+
+  const handleOpenCreatorFromSearch = (handle: string) => {
+    if (trimmedQuery) {
+      onAddRecentSearch(trimmedQuery);
+    }
+    onOpenCreatorProfile(handle);
+  };
+
+  const handleRefreshWorthExploring = () => {
+    triggerLightHaptic();
+    refreshAnim.setValue(0);
+    Animated.timing(refreshAnim, {
+      toValue: 1,
+      duration: 420,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+    setWorthSeed((prev) => prev + 1);
+  };
+
+  const renderWorthExploringRow = (
+    item: ReturnType<typeof buildForYouEntries>[number],
+  ) => {
+    if (item.kind === 'loom') {
+      const ch = item.channel;
+      const seedDrop = ch.drops[0];
+      const thumbUri = seedDrop?.mediaUrl || seedDrop?.imageUrl;
+      const isTuned = tunedInLoomIds.includes(ch.id);
+
+      return (
+        <View key={item.key} style={styles.streamRow}>
+          <Pressable
+            onPress={() => onSelectCta(ch)}
+            style={styles.streamRowMain}
+            accessibilityRole="button"
+            accessibilityLabel={`Open Loom ${ch.title}`}
+          >
+            <View style={styles.loomSquareThumb}>
+              {thumbUri ? (
+                <Image
+                  source={{ uri: thumbUri }}
+                  style={StyleSheet.absoluteFill}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View style={styles.loomTextThumb}>
+                  <Text style={styles.loomTextThumbChar}>Aa</Text>
+                </View>
+              )}
+            </View>
+            <View style={styles.streamRowMeta}>
+              <Text style={styles.streamLoomTitle} numberOfLines={1}>
+                {ch.title}
+              </Text>
+              <Text style={styles.streamSubText} numberOfLines={1}>
+                Loom · {formatCompactCount(ch.baseDropsCount)} drops ·{' '}
+                {formatCompactCount(ch.tunedInCount)} tuned in
+              </Text>
+            </View>
+          </Pressable>
+
+          <TuneInLoomButton
+            isTunedIn={isTuned}
+            compact
+            onPress={() => onToggleTuneIn(ch)}
+            accessibilityLabel={
+              isTuned ? `Tuned in to ${ch.title}` : `Tune in to ${ch.title}`
+            }
+          />
+        </View>
+      );
+    }
+
+    const creator = item.creator;
+    const isFollowing = followedCreators.includes(creator.handle);
+    return (
+      <View key={item.key} style={styles.streamRow}>
+        <Pressable
+          onPress={() => onOpenCreatorProfile(creator.handle)}
+          style={styles.streamRowMain}
+          accessibilityRole="button"
+          accessibilityLabel={`Open creator profile for ${creator.handle}`}
+        >
+          <View
+            style={[
+              styles.creatorCircleThumb,
+              { backgroundColor: creator.avatarColor },
+              creator.isArchitect && styles.creatorCircleArchitectRing,
+            ]}
+          >
+            <Text style={styles.creatorThumbInitials}>{creator.initials}</Text>
+            {creator.avatarUrl && (
+              <Image
+                source={{ uri: creator.avatarUrl }}
+                style={StyleSheet.absoluteFill}
+                resizeMode="cover"
+              />
+            )}
+          </View>
+          <View style={styles.streamRowMeta}>
+            <Text style={styles.streamCreatorTitle} numberOfLines={1}>
+              {creator.displayName}
+            </Text>
+            <Text style={styles.streamSubText} numberOfLines={1}>
+              {creator.handle} · {formatCompactCount(creator.followersCount)}{' '}
+              followers
+            </Text>
+          </View>
+        </Pressable>
+
+        <FollowCreatorButton
+          isFollowing={isFollowing}
+          size="sm"
+          onPress={() => onToggleFollow(creator.handle)}
+          accessibilityLabel={
+            isFollowing
+              ? `Following ${creator.handle}`
+              : `Follow ${creator.handle}`
+          }
+        />
+      </View>
+    );
+  };
 
   return (
     <View style={styles.root}>
-      {/* A. Sticky Search & Category Header */}
+      {/* Sticky Minimal Search Bar + Quick Category / Dual Filter Strip */}
       <View
         style={[
-          styles.stickyHeader,
-          { paddingTop: Math.max(insets.top, 10) + 8 },
+          styles.stickySearchHeader,
+          { paddingTop: Math.max(insets.top, 12) + 6 },
         ]}
       >
-        <View style={styles.titleRow}>
-          <View style={styles.titleBrandLockup}>
-            <LoomMark size={24} idPrefix="discover-mark" />
-            <Text style={styles.screenTitle}>Discover</Text>
-          </View>
-          <View style={styles.liveCountPill}>
-            <View style={styles.liveCountDot} />
-            <Text style={styles.liveCountText}>
-              {channelsData.length} live Looms
-            </Text>
-          </View>
-        </View>
-
-        {/* Glassmorphic Live Search Bar */}
         <View
           style={[
-            styles.searchBarShell,
-            isSearchFocused && styles.searchBarFocused,
+            styles.searchPill,
+            isSearchFocused && styles.searchPillFocused,
           ]}
         >
           <SearchIcon
             size={17}
-            color={isSearchFocused ? COLORS.white : COLORS.zincMuted}
+            color={isSearchFocused ? COLORS.coral : COLORS.zincMuted}
           />
           <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
+            value={query}
+            onChangeText={setQuery}
             onFocus={() => setIsSearchFocused(true)}
             onBlur={() => setIsSearchFocused(false)}
-            placeholder="Search Looms, topics, or @architects..."
+            onSubmitEditing={handleSubmitSearch}
+            placeholder="Search Looms, topics, or @creators..."
             placeholderTextColor={COLORS.zincDim}
+            style={[
+              styles.searchInput,
+              Platform.OS === 'web'
+                ? ({ outlineStyle: 'none' } as unknown as object)
+                : undefined,
+            ]}
             returnKeyType="search"
             autoCapitalize="none"
             autoCorrect={false}
-            style={[
-              styles.searchInput,
-              Platform.OS === 'web' &&
-                ({ outlineStyle: 'none' } as unknown as object),
-            ]}
+            accessibilityLabel="Search Looms, topics, or creators"
           />
-          {searchQuery.length > 0 && (
+          {query.length > 0 && (
             <Pressable
               onPress={() => {
                 triggerLightHaptic();
-                setSearchQuery('');
+                setQuery('');
               }}
-              style={styles.clearBtn}
-              hitSlop={6}
+              style={({ pressed }) => [
+                styles.clearBtn,
+                pressed && styles.pressedSoft,
+              ]}
+              hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Clear search"
+              accessibilityLabel="Clear search query"
             >
-              <CloseIcon size={15} color={COLORS.zincLight} />
+              <CloseIcon size={12.5} color={COLORS.white} />
             </Pressable>
           )}
         </View>
 
-        {/* Horizontal Category Filter Pills */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.categoryStrip}
-        >
-          {DISCOVER_FILTERS.map((filter) => {
-            const isActive = selectedFilter === filter;
-            return (
-              <Pressable
-                key={filter}
-                onPress={() => {
-                  triggerLightHaptic();
-                  setSelectedFilter(filter);
-                }}
-                style={({ pressed }) => [
-                  styles.categoryPill,
-                  isActive && styles.categoryPillActive,
-                  pressed && styles.pressedSoft,
-                ]}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: isActive }}
-              >
-                <Text
-                  style={[
-                    styles.categoryLabel,
-                    isActive && styles.categoryLabelActive,
-                  ]}
-                >
-                  {filter}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
-
-      {/* Scrollable Discovery Body */}
-      <ScrollView
-        style={styles.scrollBody}
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: navHeight + 28 },
-        ]}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        {/* D. Smart Empty Search State (Discovery-to-Creation Funnel) */}
-        {filteredChannels.length === 0 ? (
-          <GlassSurface borderRadius={22} style={styles.emptyCard}>
-            <View style={styles.emptyIconCircle}>
-              <LoomMark size={28} idPrefix="discover-empty-mark" />
-            </View>
-            <Text style={styles.emptyTitle}>
-              {upperQuery
-                ? `No live Loom for "${upperQuery}" yet`
-                : `No live Looms in ${selectedFilter} yet`}
-            </Text>
-            <Text style={styles.emptySubtext}>
-              Start it now and be the Architect.
-            </Text>
-            <Pressable
-              onPress={() => {
-                triggerLightHaptic();
-                Keyboard.dismiss();
-                onLaunchFromSearch(upperQuery || '');
-              }}
-              style={({ pressed }) => [
-                styles.emptyLaunchBtn,
-                pressed && styles.pressedSoft,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={
-                upperQuery
-                  ? `Launch ${upperQuery}`
-                  : `Launch a ${selectedFilter} Loom`
-              }
-            >
-              <Text style={styles.emptyLaunchLabel} numberOfLines={1}>
-                {upperQuery
-                  ? `Launch "${upperQuery}"`
-                  : `Launch ${selectedFilter} Loom`}
-              </Text>
-            </Pressable>
-          </GlassSurface>
-        ) : (
-          <>
-            {/* B. "Buzzing Right Now" Spotlight Card */}
-            {spotlightChannel && spotlightTopDrop && (
-              <View style={styles.spotlightCard}>
-                <DropThumbnailContent
-                  drop={spotlightTopDrop}
-                  variant="spotlight"
-                  fallbackTitle={spotlightChannel.title}
-                />
-
-                {/* Sibling surface tap target avoids nested <button> DOM warnings */}
+        {!isSearching ? (
+          <HorizontalCatalogueRail
+            contentContainerStyle={styles.categoryStrip}
+            accessibilityLabel="Quick category filter strip"
+          >
+            {QUICK_CATEGORIES.map((cat) => {
+              const active = selectedCategory === cat;
+              return (
                 <Pressable
-                  onPress={() => handleCardPress(spotlightChannel)}
+                  key={cat}
+                  onPress={() => {
+                    triggerLightHaptic();
+                    setSelectedCategory(cat);
+                  }}
                   style={({ pressed }) => [
-                    styles.cardSurfaceTap,
-                    pressed && styles.pressedCard,
+                    styles.catChip,
+                    active && styles.catChipActive,
+                    pressed && styles.pressedSoft,
                   ]}
                   accessibilityRole="button"
-                  accessibilityLabel={`Buzzing now: ${spotlightChannel.title}`}
-                />
-
-                {/* Top Spotlight Row */}
-                <View style={styles.spotlightTopRow} pointerEvents="box-none">
-                  <View style={styles.buzzingBadge} pointerEvents="none">
-                    <Animated.View style={[styles.buzzDot, pulseDotStyle]} />
-                    <Text style={styles.buzzText}>BUZZING NOW</Text>
-                  </View>
-                  <View
-                    style={styles.spotlightTopBadges}
-                    pointerEvents="box-none"
-                  >
-                    <TuneInLoomButton
-                      isTunedIn={tunedInLoomIds.includes(spotlightChannel.id)}
-                      compact
-                      onPress={() => onToggleTuneIn(spotlightChannel)}
-                      accessibilityLabel={
-                        tunedInLoomIds.includes(spotlightChannel.id)
-                          ? `Tuned in to ${spotlightChannel.title}`
-                          : `Tune in to ${spotlightChannel.title}`
-                      }
-                    />
-                    <OpenFormatChip />
-                  </View>
-                </View>
-
-                {/* Center CTA Title & Architect */}
-                <View style={styles.spotlightCenter} pointerEvents="none">
-                  <Text style={styles.spotlightTitle} numberOfLines={2}>
-                    {spotlightChannel.title}
-                  </Text>
-                  <Text style={styles.spotlightArchitect}>
-                    by{' '}
-                    <Text style={styles.spotlightHandle}>
-                      {spotlightChannel.architectHandle}
-                    </Text>{' '}
-                    · {spotlightChannel.totalDropsLabel}
-                  </Text>
-                </View>
-
-                {/* Bottom Row: Overlapping Mini Avatars + Momentum + Tap In */}
-                <View
-                  style={styles.spotlightBottomRow}
-                  pointerEvents="none"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={`Filter by ${cat} Looms`}
                 >
-                  <View style={styles.spotlightSocialProof}>
-                    <View style={styles.avatarStack}>
-                      {spotlightChannel.drops.slice(0, 3).map((d, idx) => (
-                        <View
-                          key={d.id}
-                          style={[
-                            styles.miniStackAvatar,
-                            {
-                              backgroundColor: d.author.avatarColor,
-                              marginLeft: idx === 0 ? 0 : -8,
-                              zIndex: 3 - idx,
-                            },
-                          ]}
-                        >
-                          <Text style={styles.miniStackInitials}>
-                            {d.author.initials}
-                          </Text>
-                        </View>
-                      ))}
-                    </View>
-                    <Text style={styles.spotlightMomentum} numberOfLines={1}>
-                      {spotlightChannel.momentumText.replace(
-                        'people dropped in the last ',
-                        'dropped in ',
-                      )}
-                    </Text>
-                  </View>
+                  <Text
+                    style={[
+                      styles.catChipText,
+                      active && styles.catChipTextActive,
+                    ]}
+                  >
+                    {cat}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </HorizontalCatalogueRail>
+        ) : (
+          <View style={styles.filterBar}>
+            {(
+              [
+                { key: 'all', label: 'All' },
+                { key: 'looms', label: 'Looms' },
+                { key: 'creators', label: 'Creators' },
+              ] as const
+            ).map((tab) => {
+              const active = searchFilter === tab.key;
+              return (
+                <Pressable
+                  key={tab.key}
+                  onPress={() => {
+                    triggerLightHaptic();
+                    setSearchFilter(tab.key);
+                  }}
+                  style={({ pressed }) => [
+                    styles.filterPill,
+                    active && styles.filterPillActive,
+                    pressed && styles.pressedSoft,
+                  ]}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={`Filter search by ${tab.label}`}
+                >
+                  <Text
+                    style={[
+                      styles.filterPillText,
+                      active && styles.filterPillTextActive,
+                    ]}
+                  >
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+      </View>
 
-                  <View style={styles.tapInPill}>
-                    <Text style={styles.tapInLabel}>Tap In →</Text>
-                  </View>
+      {/* Main Scrollable Content */}
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: navHeight + insets.bottom + 36 },
+        ]}
+        nestedScrollEnabled={true}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {!isSearching ? (
+          <>
+            {/* Recent Searches Strip (Compact Removable Chips) */}
+            {recentSearches.length > 0 && (
+              <View style={styles.recentSection}>
+                <View style={styles.recentHeader}>
+                  <Text style={styles.recentHeaderLabel}>Recent</Text>
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      onClearRecentSearches();
+                    }}
+                    hitSlop={8}
+                    style={({ pressed }) => [pressed && styles.pressedSoft]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear recent searches"
+                  >
+                    <Text style={styles.clearLinkText}>Clear</Text>
+                  </Pressable>
                 </View>
+
+                <HorizontalCatalogueRail
+                  contentContainerStyle={styles.recentChipsScroll}
+                  accessibilityLabel="Recent search terms"
+                >
+                  {recentSearches.map((term) => (
+                    <View key={term} style={styles.recentChip}>
+                      <Pressable
+                        onPress={() => handleSelectRecent(term)}
+                        style={({ pressed }) => [
+                          styles.recentChipTap,
+                          pressed && styles.pressedSoft,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Search recent query ${term}`}
+                      >
+                        <ClockIcon size={12.5} color={COLORS.zincMuted} />
+                        <Text style={styles.recentChipText}>{term}</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => {
+                          triggerLightHaptic();
+                          onRemoveRecentSearch(term);
+                        }}
+                        hitSlop={6}
+                        style={({ pressed }) => [
+                          styles.recentChipClose,
+                          pressed && styles.pressedSoft,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${term} from recent searches`}
+                      >
+                        <CloseIcon size={10.5} color={COLORS.zincMuted} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </HorizontalCatalogueRail>
               </View>
             )}
 
-            {/* C. 2-Column Visual CTA Collection Grid */}
-            {gridChannels.length > 0 && (
-              <View style={styles.gridSection}>
-                <View style={styles.gridSectionHeader}>
-                  <Text style={styles.gridSectionTitle}>
-                    {normalizedQuery
-                      ? `Matching Looms (${gridChannels.length})`
-                      : selectedFilter === 'All'
-                        ? 'Live Collections'
-                        : `${selectedFilter} Looms`}
+            {/* Horizontal Rail 1 (HERO POSITION): Looms to Tune Into */}
+            {loomsToTuneInto.length > 0 && (
+              <View style={styles.sectionBlock}>
+                <View
+                  style={[styles.sectionHeaderRow, styles.horizontalHeaderPad]}
+                >
+                  <Text style={styles.sectionTitle}>Looms to Tune Into</Text>
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      onOpenSeeAll({
+                        kind: 'looms',
+                        title: 'Looms to Tune Into',
+                        looms: loomsToTuneInto,
+                      });
+                    }}
+                    hitSlop={8}
+                    style={({ pressed }) => [pressed && styles.pressedSoft]}
+                    accessibilityRole="button"
+                    accessibilityLabel="See all Looms to Tune Into"
+                  >
+                    <Text style={styles.seeAllText}>See all</Text>
+                  </Pressable>
+                </View>
+
+                <HorizontalCatalogueRail
+                  testID="discover-rail-looms"
+                  accessibilityLabel="Looms to Tune Into carousel"
+                >
+                  {loomsToTuneInto.map((item) => (
+                    <LoomCatalogueCard
+                      key={item.id}
+                      channel={item}
+                      isTunedIn={tunedInLoomIds.includes(item.id)}
+                      cardWidth={212}
+                      cardHeight={244}
+                      isRail
+                      onPressCard={onSelectCta}
+                      onToggleTuneIn={onToggleTuneIn}
+                      onRemove={(channelId) =>
+                        onDismissDiscoverItem(`loom:${channelId}`)
+                      }
+                    />
+                  ))}
+                </HorizontalCatalogueRail>
+              </View>
+            )}
+
+            {/* Horizontal Rail 2 (SECONDARY RHYTHM): Architects & Creators */}
+            {architectsAndCreators.length > 0 && (
+              <View style={styles.sectionBlock}>
+                <View
+                  style={[styles.sectionHeaderRow, styles.horizontalHeaderPad]}
+                >
+                  <Text style={styles.sectionTitle}>Architects & Creators</Text>
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      onOpenSeeAll({
+                        kind: 'creators',
+                        title: 'Architects & Creators',
+                        creators: architectsAndCreators,
+                      });
+                    }}
+                    hitSlop={8}
+                    style={({ pressed }) => [pressed && styles.pressedSoft]}
+                    accessibilityRole="button"
+                    accessibilityLabel="See all Architects & Creators"
+                  >
+                    <Text style={styles.seeAllText}>See all</Text>
+                  </Pressable>
+                </View>
+
+                <HorizontalCatalogueRail
+                  testID="discover-rail-creators"
+                  accessibilityLabel="Architects and Creators carousel"
+                >
+                  {architectsAndCreators.map((item) => (
+                    <CreatorCatalogueCard
+                      key={item.handle}
+                      creator={item}
+                      isFollowing={followedCreators.includes(item.handle)}
+                      cardWidth={148}
+                      isRail
+                      onPressCard={onOpenCreatorProfile}
+                      onToggleFollow={onToggleFollow}
+                      onRemove={(handle) =>
+                        onDismissDiscoverItem(`creator:${handle}`)
+                      }
+                    />
+                  ))}
+                </HorizontalCatalogueRail>
+              </View>
+            )}
+
+            {/* Bottom Curated Stream: Worth Exploring */}
+            <View style={styles.worthSection}>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>Worth Exploring</Text>
+                <Pressable
+                  onPress={handleRefreshWorthExploring}
+                  hitSlop={8}
+                  style={({ pressed }) => [
+                    styles.refreshBtn,
+                    pressed && styles.pressedSoft,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Refresh Worth Exploring suggestions"
+                >
+                  <Animated.View
+                    style={{ transform: [{ rotate: refreshRotation }] }}
+                  >
+                    <RefreshIcon size={13.5} color={COLORS.coralGlow} />
+                  </Animated.View>
+                  <Text style={styles.refreshBtnText}>Refresh</Text>
+                </Pressable>
+              </View>
+
+              {worthExploringEntries.length > 0 ? (
+                <View style={styles.streamList}>
+                  {worthExploringEntries.map((entry) =>
+                    renderWorthExploringRow(entry),
+                  )}
+                </View>
+              ) : (
+                <View style={styles.subtleEmptyCard}>
+                  <Text style={styles.subtleEmptyText}>
+                    Tap Refresh or try another category above.
+                  </Text>
+                </View>
+              )}
+            </View>
+          </>
+        ) : (
+          <>
+            {/* Active Search Results: Exact Matches OR Actionable Zero-Dead-End Card */}
+            {hasAnyExact ? (
+              <View style={styles.exactSection}>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={styles.sectionTitle}>Exact Matches</Text>
+                  <Text style={styles.matchCountText}>
+                    {visibleExactLooms.length + visibleExactCreators.length} found
                   </Text>
                 </View>
 
-                <View style={styles.gridContainer}>
-                  {gridChannels.map((channel) => {
-                    const topDrop = channel.drops[0];
-                    const isChannelTunedIn = tunedInLoomIds.includes(
-                      channel.id,
-                    );
-
+                <View style={styles.exactList}>
+                  {visibleExactLooms.map((ch) => {
+                    const seedDrop = ch.drops[0];
+                    const thumbUri = seedDrop?.mediaUrl || seedDrop?.imageUrl;
+                    const isTuned = tunedInLoomIds.includes(ch.id);
                     return (
-                      <Pressable
-                        key={channel.id}
-                        onPress={() => handleCardPress(channel)}
-                        style={({ pressed }) => [
-                          styles.gridCard,
-                          { width: cardWidth },
-                          pressed && styles.pressedCard,
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${channel.title}, ${channel.totalDropsLabel}`}
-                      >
-                        <DropThumbnailContent
-                          drop={topDrop}
-                          variant="grid"
-                          reelBadgePosition="none"
-                          fallbackTitle={channel.title}
-                        />
-
-                        {/* Top-left Format Badge + Top-right Glowing Tuned In Signal Badge */}
-                        <View style={styles.gridCardTop}>
-                          <OpenFormatChip />
-
-                          {isChannelTunedIn && (
-                            <View style={styles.gridTunedSignalBadge}>
-                              <SignalWaveIcon
-                                size={11}
-                                color={COLORS.coralGlow}
+                      <View key={`ex-l-${ch.id}`} style={styles.exactRow}>
+                        <Pressable
+                          onPress={() => handleOpenLoomFromSearch(ch)}
+                          style={styles.exactRowMain}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open matched Loom ${ch.title}`}
+                        >
+                          <View style={styles.exactLoomThumb}>
+                            {thumbUri ? (
+                              <Image
+                                source={{ uri: thumbUri }}
+                                style={StyleSheet.absoluteFill}
+                                resizeMode="cover"
                               />
-                              <View style={styles.gridTunedDot} />
-                            </View>
-                          )}
-                        </View>
-
-                        {/* Bottom Overlay: Title, Count, Architect */}
-                        <View style={styles.gridCardBottom}>
-                          <Text style={styles.gridCardTitle} numberOfLines={2}>
-                            {channel.title}
-                          </Text>
-                          <View style={styles.gridCardMeta}>
-                            <Text style={styles.gridCardDrops} numberOfLines={1}>
-                              {channel.totalDropsLabel}
-                            </Text>
-                            <Text style={styles.gridCardDot}>·</Text>
-                            <Text style={styles.gridCardArchitect} numberOfLines={1}>
-                              by {channel.architectHandle}
+                            ) : (
+                              <View style={styles.loomTextThumb}>
+                                <Text style={styles.loomTextThumbChar}>Aa</Text>
+                              </View>
+                            )}
+                          </View>
+                          <View style={styles.streamRowMeta}>
+                            <HighlightedText
+                              text={ch.title}
+                              query={trimmedQuery}
+                              style={styles.exactLoomTitle}
+                              highlightStyle={styles.exactHighlightText}
+                            />
+                            <Text style={styles.exactStatsSub} numberOfLines={1}>
+                              by {ch.architectHandle} ·{' '}
+                              {formatCompactCount(ch.baseDropsCount)} drops
                             </Text>
                           </View>
-                        </View>
-                      </Pressable>
+                        </Pressable>
+
+                        <TuneInLoomButton
+                          isTunedIn={isTuned}
+                          compact
+                          onPress={() => onToggleTuneIn(ch)}
+                        />
+                      </View>
+                    );
+                  })}
+
+                  {visibleExactCreators.map((creator: DiscoverCreatorItem) => {
+                    const isFollowing = followedCreators.includes(creator.handle);
+                    return (
+                      <View
+                        key={`ex-c-${creator.handle}`}
+                        style={styles.exactRow}
+                      >
+                        <Pressable
+                          onPress={() =>
+                            handleOpenCreatorFromSearch(creator.handle)
+                          }
+                          style={styles.exactRowMain}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open matched creator ${creator.handle}`}
+                        >
+                          <View
+                            style={[
+                              styles.exactAvatar,
+                              { backgroundColor: creator.avatarColor },
+                              creator.isArchitect &&
+                                styles.creatorCircleArchitectRing,
+                            ]}
+                          >
+                            <Text style={styles.exactAvatarInitials}>
+                              {creator.initials}
+                            </Text>
+                            {creator.avatarUrl && (
+                              <Image
+                                source={{ uri: creator.avatarUrl }}
+                                style={StyleSheet.absoluteFill}
+                                resizeMode="cover"
+                              />
+                            )}
+                          </View>
+                          <View style={styles.streamRowMeta}>
+                            <HighlightedText
+                              text={creator.displayName}
+                              query={trimmedQuery}
+                              style={styles.exactPrimaryText}
+                              highlightStyle={styles.exactHighlightText}
+                            />
+                            <Text style={styles.exactStatsSub} numberOfLines={1}>
+                              {creator.handle} ·{' '}
+                              {formatCompactCount(creator.followersCount)}{' '}
+                              followers
+                            </Text>
+                          </View>
+                        </Pressable>
+
+                        <FollowCreatorButton
+                          isFollowing={isFollowing}
+                          size="sm"
+                          onPress={() => onToggleFollow(creator.handle)}
+                        />
+                      </View>
                     );
                   })}
                 </View>
               </View>
+            ) : (
+              <View style={styles.zeroExactBanner}>
+                <Text style={styles.zeroExactText}>
+                  No exact{' '}
+                  {searchFilter === 'looms'
+                    ? 'Loom'
+                    : searchFilter === 'creators'
+                      ? '@creator'
+                      : 'Loom or @creator'}{' '}
+                  found for “{searchResults.query}”
+                </Text>
+                <SmoothPressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    onAddRecentSearch(searchResults.query);
+                    onLaunchFromSearch(searchResults.query.toUpperCase());
+                  }}
+                  style={styles.launchShortcutBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Launch ${searchResults.query} as a Loom`}
+                >
+                  <PlusIcon size={14} color={COLORS.white} />
+                  <Text style={styles.launchShortcutText} numberOfLines={1}>
+                    Launch “{searchResults.query.toUpperCase()}” as a Loom
+                  </Text>
+                </SmoothPressable>
+              </View>
             )}
+
+            {/* Similar Looms Horizontal Poster Rail */}
+            {showLoomsInResults && searchResults.similarLooms.length > 0 && (
+              <View style={styles.sectionBlock}>
+                <View
+                  style={[styles.sectionHeaderRow, styles.horizontalHeaderPad]}
+                >
+                  <Text style={styles.sectionTitle}>Similar Looms</Text>
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      onOpenSeeAll({
+                        kind: 'looms',
+                        title: 'Similar Looms',
+                        looms: searchResults.similarLooms,
+                      });
+                    }}
+                    hitSlop={8}
+                    style={({ pressed }) => [pressed && styles.pressedSoft]}
+                    accessibilityRole="button"
+                    accessibilityLabel="See all Similar Looms"
+                  >
+                    <Text style={styles.seeAllText}>See all</Text>
+                  </Pressable>
+                </View>
+
+                <HorizontalCatalogueRail
+                  testID="discover-rail-similar-looms"
+                  accessibilityLabel="Similar Looms carousel"
+                >
+                  {searchResults.similarLooms.map((item) => (
+                    <LoomCatalogueCard
+                      key={`sim-l-${item.id}`}
+                      channel={item}
+                      isTunedIn={tunedInLoomIds.includes(item.id)}
+                      cardWidth={212}
+                      cardHeight={244}
+                      isRail
+                      onPressCard={handleOpenLoomFromSearch}
+                      onToggleTuneIn={onToggleTuneIn}
+                      onRemove={(channelId) =>
+                        onDismissDiscoverItem(`loom:${channelId}`)
+                      }
+                    />
+                  ))}
+                </HorizontalCatalogueRail>
+              </View>
+            )}
+
+            {/* Similar Creators Horizontal Slim Circular Rail */}
+            {showCreatorsInResults &&
+              searchResults.similarCreators.length > 0 && (
+                <View style={styles.sectionBlock}>
+                  <View
+                    style={[styles.sectionHeaderRow, styles.horizontalHeaderPad]}
+                  >
+                    <Text style={styles.sectionTitle}>Similar Creators</Text>
+                    <Pressable
+                      onPress={() => {
+                        triggerLightHaptic();
+                        onOpenSeeAll({
+                          kind: 'creators',
+                          title: 'Similar Creators',
+                          creators: searchResults.similarCreators,
+                        });
+                      }}
+                      hitSlop={8}
+                      style={({ pressed }) => [pressed && styles.pressedSoft]}
+                      accessibilityRole="button"
+                      accessibilityLabel="See all Similar Creators"
+                    >
+                      <Text style={styles.seeAllText}>See all</Text>
+                    </Pressable>
+                  </View>
+
+                  <HorizontalCatalogueRail
+                    testID="discover-rail-similar-creators"
+                    accessibilityLabel="Similar Creators carousel"
+                  >
+                    {searchResults.similarCreators.map((item) => (
+                      <CreatorCatalogueCard
+                        key={`sim-c-${item.handle}`}
+                        creator={item}
+                        isFollowing={followedCreators.includes(item.handle)}
+                        cardWidth={148}
+                        isRail
+                        onPressCard={handleOpenCreatorFromSearch}
+                        onToggleFollow={onToggleFollow}
+                        onRemove={(handle) =>
+                          onDismissDiscoverItem(`creator:${handle}`)
+                        }
+                      />
+                    ))}
+                  </HorizontalCatalogueRail>
+                </View>
+              )}
           </>
         )}
       </ScrollView>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: COLORS.obsidian,
   },
-  stickyHeader: {
-    backgroundColor: COLORS.obsidian,
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+  stickySearchHeader: {
+    paddingBottom: 10,
+    backgroundColor: 'rgba(9, 9, 11, 0.96)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
     zIndex: 10,
   },
-  titleRow: {
+  searchPill: {
+    marginHorizontal: 16,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(18, 18, 22, 0.84)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.11)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    gap: 10,
+  },
+  searchPillFocused: {
+    borderColor: 'rgba(255, 79, 43, 0.55)',
+    backgroundColor: 'rgba(22, 22, 27, 0.94)',
+  },
+  searchInput: {
+    flex: 1,
+    color: COLORS.white,
+    fontFamily: FONTS.medium,
+    fontSize: 14.5,
+    paddingVertical: 0,
+  },
+  clearBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  categoryStrip: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+  },
+  catChip: {
+    height: 30,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: 'rgba(18, 18, 22, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 7,
+    flexShrink: 0,
+  },
+  catChipActive: {
+    backgroundColor: COLORS.white,
+    borderColor: COLORS.white,
+  },
+  catChipText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 12,
+    color: COLORS.zincMuted,
+  },
+  catChipTextActive: {
+    color: COLORS.obsidian,
+    fontFamily: FONTS.bold,
+  },
+  filterBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    marginTop: 10,
+  },
+  filterPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: 'rgba(18, 18, 22, 0.84)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
+  },
+  filterPillActive: {
+    backgroundColor: COLORS.white,
+    borderColor: COLORS.white,
+  },
+  filterPillText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 12.5,
+    color: COLORS.zincMuted,
+  },
+  filterPillTextActive: {
+    color: COLORS.obsidian,
+    fontFamily: FONTS.bold,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingTop: 14,
+  },
+  recentSection: {
+    marginBottom: 18,
+  },
+  recentHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    marginBottom: 8,
+  },
+  recentHeaderLabel: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 12.5,
+    color: COLORS.zincMuted,
+    letterSpacing: 0.2,
+  },
+  clearLinkText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 12,
+    color: COLORS.zincDim,
+  },
+  recentChipsScroll: {
+    paddingHorizontal: 16,
+  },
+  recentChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(18, 18, 22, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
+    paddingLeft: 10,
+    paddingRight: 6,
+    gap: 4,
+    marginRight: 8,
+    flexShrink: 0,
+  },
+  recentChipTap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 4,
+  },
+  recentChipText: {
+    fontFamily: FONTS.medium,
+    fontSize: 12.5,
+    color: COLORS.zincLight,
+  },
+  recentChipClose: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 12,
   },
-  titleBrandLockup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-  },
-  screenTitle: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 22,
-    color: COLORS.white,
-    letterSpacing: -0.3,
-  },
-  liveCountPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: COLORS.glassSurfaceSheet,
-    borderWidth: 1,
-    borderColor: COLORS.glassBorder,
-  },
-  liveCountDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.coral,
-  },
-  liveCountText: {
-    fontFamily: FONTS.semiBold,
-    fontSize: 11.5,
-    color: COLORS.zincLight,
-  },
-  searchBarShell: {
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: COLORS.glassSurfaceSheet,
-    borderWidth: 1,
-    borderColor: COLORS.glassBorder,
-    paddingLeft: 14,
-    paddingRight: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-  },
-  searchBarFocused: {
-    borderColor: COLORS.coral,
-  },
-  searchInput: {
-    flex: 1,
-    fontFamily: FONTS.medium,
-    fontSize: 14,
-    color: COLORS.white,
-    paddingVertical: 8,
-  },
-  clearBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  categoryStrip: {
-    gap: 8,
-    paddingTop: 12,
-  },
-  categoryPill: {
-    minHeight: 40,
+  horizontalHeaderPad: {
     paddingHorizontal: 16,
-    borderRadius: 20,
-    backgroundColor: COLORS.glassSurfaceSheet,
-    borderWidth: 1,
-    borderColor: COLORS.glassBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
-  categoryPillActive: {
-    backgroundColor: COLORS.coral,
-    borderColor: COLORS.coralGlow,
+  sectionTitle: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 17,
+    color: COLORS.white,
+    letterSpacing: -0.25,
   },
-  categoryLabel: {
+  seeAllText: {
     fontFamily: FONTS.semiBold,
     fontSize: 13,
-    color: COLORS.zincLight,
+    color: COLORS.coralGlow,
   },
-  categoryLabelActive: {
-    fontFamily: FONTS.bold,
-    color: COLORS.white,
+  sectionBlock: {
+    marginBottom: 24,
   },
-  scrollBody: {
-    flex: 1,
-  },
-  scrollContent: {
+  worthSection: {
     paddingHorizontal: 16,
-    paddingTop: 14,
-    gap: 18,
+    marginBottom: 16,
   },
-  spotlightCard: {
-    borderRadius: 22,
-    minHeight: 186,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-    padding: 16,
-    justifyContent: 'space-between',
-    backgroundColor: '#121216',
-    position: 'relative',
-  },
-  cardSurfaceTap: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 1,
-  },
-  spotlightTopRow: {
+  refreshBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    zIndex: 2,
-  },
-  spotlightTopBadges: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  buzzingBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
+    gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: 'rgba(255, 79, 43, 0.20)',
+    backgroundColor: 'rgba(18, 18, 22, 0.78)',
     borderWidth: 1,
-    borderColor: COLORS.coralBorder,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
   },
-  buzzDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: COLORS.coral,
-  },
-  buzzText: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 10.5,
-    letterSpacing: 0.75,
+  refreshBtnText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 12,
     color: COLORS.coralGlow,
   },
-  spotlightCenter: {
-    marginVertical: 14,
-    zIndex: 2,
+  streamList: {
+    gap: 9,
   },
-  spotlightTitle: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 22,
-    lineHeight: 27,
-    letterSpacing: 0.3,
-    color: COLORS.white,
-  },
-  spotlightArchitect: {
-    marginTop: 5,
-    fontFamily: FONTS.medium,
-    fontSize: 12.5,
-    color: COLORS.zincLight,
-  },
-  spotlightHandle: {
-    fontFamily: FONTS.bold,
-    color: COLORS.white,
-  },
-  spotlightBottomRow: {
+  streamRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    zIndex: 2,
-  },
-  spotlightSocialProof: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  avatarStack: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  miniStackAvatar: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 1.5,
-    borderColor: COLORS.obsidian,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  miniStackInitials: {
-    fontFamily: FONTS.bold,
-    fontSize: 8.5,
-    color: COLORS.white,
-  },
-  spotlightMomentum: {
-    flex: 1,
-    fontFamily: FONTS.medium,
-    fontSize: 12,
-    color: COLORS.zincLight,
-  },
-  tapInPill: {
-    minHeight: 36,
-    paddingHorizontal: 14,
-    borderRadius: 18,
-    backgroundColor: COLORS.coral,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tapInLabel: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 12.5,
-    color: COLORS.white,
-  },
-  gridSection: {
-    gap: 12,
-  },
-  gridSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  gridSectionTitle: {
-    fontFamily: FONTS.bold,
-    fontSize: 14.5,
-    color: COLORS.zincLight,
-    letterSpacing: 0.1,
-  },
-  gridContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  gridCard: {
-    height: 214,
-    borderRadius: 18,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: COLORS.glassBorder,
-    padding: 12,
-    justifyContent: 'space-between',
-    backgroundColor: '#121216',
-  },
-  gridCardTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-  },
-  gridTunedSignalBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 79, 43, 0.22)',
-    borderWidth: 1,
-    borderColor: COLORS.coralBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  gridTunedDot: {
-    position: 'absolute',
-    top: -1,
-    right: -1,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.coral,
-    borderWidth: 1,
-    borderColor: COLORS.obsidian,
-  },
-  cardFormatBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
+    padding: 10,
+    borderRadius: 15,
     backgroundColor: 'rgba(18, 18, 22, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
+  },
+  streamRowMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    minWidth: 0,
+  },
+  loomSquareThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#141418',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.10)',
+  },
+  loomTextThumb: {
+    flex: 1,
+    backgroundColor: '#141418',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loomTextThumbChar: {
+    fontFamily: FONTS.bold,
+    fontSize: 14,
+    color: COLORS.zincLight,
+  },
+  creatorCircleThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.14)',
   },
-  cardFormatText: {
-    fontFamily: FONTS.semiBold,
-    fontSize: 10.5,
+  creatorCircleArchitectRing: {
+    borderWidth: 1.5,
+    borderColor: COLORS.coral,
+  },
+  creatorThumbInitials: {
+    fontFamily: FONTS.bold,
+    fontSize: 15,
     color: COLORS.white,
   },
-  gridCardBottom: {
-    gap: 4,
+  streamRowMeta: {
+    flex: 1,
+    minWidth: 0,
   },
-  gridCardTitle: {
+  streamLoomTitle: {
     fontFamily: FONTS.extraBold,
-    fontSize: 14,
-    lineHeight: 18,
+    fontSize: 13.5,
+    color: COLORS.white,
     letterSpacing: 0.25,
+  },
+  streamCreatorTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 14,
     color: COLORS.white,
   },
-  gridCardMeta: {
+  streamSubText: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.zincMuted,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  exactSection: {
+    paddingHorizontal: 16,
+    marginBottom: 22,
+  },
+  matchCountText: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    color: COLORS.zincMuted,
+  },
+  exactList: {
+    gap: 8,
+  },
+  exactRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-  },
-  gridCardDrops: {
-    fontFamily: FONTS.semiBold,
-    fontSize: 11,
-    color: COLORS.zincLight,
-    flexShrink: 0,
-  },
-  gridCardDot: {
-    fontFamily: FONTS.regular,
-    fontSize: 11,
-    color: COLORS.zincMuted,
-  },
-  gridCardArchitect: {
-    fontFamily: FONTS.regular,
-    fontSize: 11,
-    color: COLORS.zincMuted,
-    flexShrink: 1,
-  },
-  emptyCard: {
-    marginTop: 20,
-    padding: 24,
-    alignItems: 'center',
-    backgroundColor: COLORS.glassSurfaceSheet,
-    borderColor: COLORS.glassBorder,
-  },
-  emptyIconCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: 'rgba(255, 79, 43, 0.14)',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 15,
+    backgroundColor: 'rgba(18, 18, 22, 0.84)',
     borderWidth: 1,
-    borderColor: COLORS.coralBorder,
+    borderColor: 'rgba(255, 255, 255, 0.10)',
+  },
+  exactRowMain: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 14,
+    gap: 11,
+    minWidth: 0,
   },
-  emptyTitle: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 18,
-    lineHeight: 24,
-    color: COLORS.white,
-    textAlign: 'center',
-  },
-  emptySubtext: {
-    marginTop: 6,
-    fontFamily: FONTS.regular,
-    fontSize: 13.5,
-    color: COLORS.zincMuted,
-    textAlign: 'center',
-  },
-  emptyLaunchBtn: {
-    marginTop: 18,
-    minHeight: 48,
-    paddingHorizontal: 22,
+  exactAvatar: {
+    width: 48,
+    height: 48,
     borderRadius: 24,
-    backgroundColor: COLORS.coral,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    maxWidth: '100%',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
-  emptyLaunchLabel: {
+  exactAvatarInitials: {
+    fontFamily: FONTS.bold,
+    fontSize: 14,
+    color: COLORS.white,
+  },
+  exactLoomThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#141418',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.10)',
+  },
+  exactPrimaryText: {
+    fontFamily: FONTS.bold,
+    fontSize: 14.5,
+    color: COLORS.white,
+  },
+  exactLoomTitle: {
     fontFamily: FONTS.extraBold,
     fontSize: 13.5,
     color: COLORS.white,
     letterSpacing: 0.3,
   },
-  pressedCard: {
-    opacity: 0.9,
-    transform: [{ scale: 0.98 }],
+  exactHighlightText: {
+    color: COLORS.coralGlow,
+  },
+  exactStatsSub: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.zincMuted,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  zeroExactBanner: {
+    marginHorizontal: 16,
+    marginBottom: 22,
+    padding: 15,
+    borderRadius: 18,
+    backgroundColor: 'rgba(18, 18, 22, 0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
+    alignItems: 'flex-start',
+    gap: 11,
+  },
+  zeroExactText: {
+    fontFamily: FONTS.medium,
+    fontSize: 13.5,
+    color: COLORS.zincMuted,
+    lineHeight: 19,
+  },
+  launchShortcutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 9.5,
+    borderRadius: 999,
+    backgroundColor: COLORS.coral,
+    maxWidth: '100%',
+  },
+  launchShortcutText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12.5,
+    color: COLORS.white,
+    flexShrink: 1,
+  },
+  subtleEmptyCard: {
+    padding: 18,
+    borderRadius: 15,
+    backgroundColor: 'rgba(18, 18, 22, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+  },
+  subtleEmptyText: {
+    fontFamily: FONTS.regular,
+    fontSize: 13,
+    color: COLORS.zincMuted,
+    textAlign: 'center',
   },
   pressedSoft: {
-    opacity: 0.84,
-    transform: [{ scale: 0.96 }],
+    opacity: 0.72,
   },
 });

@@ -20,7 +20,7 @@ export function getBottomNavHeight(insets: EdgeInsets): number {
   return 54 + Math.max(insets.bottom, 10);
 }
 
-export const BottomNavBar: React.FC<BottomNavBarProps> = ({
+export const BottomNavBar: React.FC<BottomNavBarProps> = React.memo(({
   insets,
   activeTab,
   onSelectTab,
@@ -132,7 +132,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   dock: {

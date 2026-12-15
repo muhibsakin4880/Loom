@@ -8,25 +8,31 @@ import Animated, {
 } from 'react-native-reanimated';
 import { COLORS, FONTS } from '../../theme/tokens';
 import { GlassSurface } from '../common/GlassSurface';
-import { ShareIcon, SparkIcon } from '../icons/LoomIcons';
-import { formatSparkCount } from '../../utils/format';
+import { ShareIcon, SparkIcon, ThreadIcon } from '../icons/LoomIcons';
+import { formatCompactCount, formatSparkCount } from '../../utils/format';
 
 interface RightMicroRailProps {
   navHeight: number;
   sparkCount: number;
   isSparked: boolean;
+  commentCount: number;
+  /** True when this Drop has a comment linked to a live spun Loom. */
   onToggleSpark: () => void;
+  onOpenComments: () => void;
   onShareCta: () => void;
 }
 
-export const RightMicroRail: React.FC<RightMicroRailProps> = ({
+export const RightMicroRail: React.FC<RightMicroRailProps> = React.memo(({
   navHeight,
   sparkCount,
   isSparked,
+  commentCount,
   onToggleSpark,
+  onOpenComments,
   onShareCta,
 }) => {
   const sparkScale = useSharedValue(1);
+  const threadScale = useSharedValue(1);
   const shareScale = useSharedValue(1);
   const prevSparkedRef = useRef(isSparked);
 
@@ -52,6 +58,14 @@ export const RightMicroRail: React.FC<RightMicroRailProps> = ({
     onToggleSpark();
   };
 
+  const handleCommentPress = () => {
+    threadScale.value = withSequence(
+      withSpring(0.88, { damping: 14, stiffness: 340 }),
+      withSpring(1, { damping: 14, stiffness: 260 }),
+    );
+    onOpenComments();
+  };
+
   const handleSharePress = () => {
     shareScale.value = withSequence(
       withSpring(0.88, { damping: 14, stiffness: 340 }),
@@ -62,6 +76,10 @@ export const RightMicroRail: React.FC<RightMicroRailProps> = ({
 
   const sparkAnimStyle = useAnimatedStyle(() => ({
     transform: [{ scale: sparkScale.value }],
+  }));
+
+  const threadAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: threadScale.value }],
   }));
 
   const shareAnimStyle = useAnimatedStyle(() => ({
@@ -111,6 +129,33 @@ export const RightMicroRail: React.FC<RightMicroRailProps> = ({
         </View>
       </View>
 
+      {/* Comment trigger directly below Spark */}
+      <View style={styles.actionItem} pointerEvents="box-none">
+        <Pressable
+          onPress={handleCommentPress}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={`Open comments, ${commentCount} ${commentCount === 1 ? 'comment' : 'comments'}`}
+        >
+          <Animated.View style={threadAnimStyle} pointerEvents="none">
+            <GlassSurface
+              borderRadius={24}
+              pointerEvents="none"
+              style={styles.circleButton}
+            >
+              <View style={styles.iconWithDot} pointerEvents="none">
+                <ThreadIcon size={20} color={COLORS.white} />
+              </View>
+            </GlassSurface>
+          </Animated.View>
+        </Pressable>
+        <View pointerEvents="none">
+          <Text style={styles.counterText}>
+            {commentCount >= 1000 ? formatCompactCount(commentCount) : String(commentCount)}
+          </Text>
+        </View>
+      </View>
+
       {/* Share CTA Button */}
       <View style={styles.actionItem} pointerEvents="box-none">
         <Pressable
@@ -135,7 +180,7 @@ export const RightMicroRail: React.FC<RightMicroRailProps> = ({
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   rail: {
@@ -157,6 +202,20 @@ const styles = StyleSheet.create({
   circleButtonSparked: {
     backgroundColor: 'rgba(255, 79, 43, 0.22)',
     borderColor: COLORS.coralBorder,
+  },
+  iconWithDot: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  commentDot: {
+    position: 'absolute',
+    top: -1,
+    right: -2,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: COLORS.coral,
   },
   counterText: {
     marginTop: 5,

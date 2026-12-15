@@ -1,8 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  BackHandler,
   Image,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -23,6 +21,7 @@ import { DropItem } from '../../types/loom';
 import { COLORS, FONTS } from '../../theme/tokens';
 import { GlassSurface } from '../common/GlassSurface';
 import { InteractiveVideoPlayer } from '../common/InteractiveVideoPlayer';
+import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
 import {
   CameraIcon,
   CloseIcon,
@@ -43,132 +42,123 @@ interface DropMediaPreviewModalProps {
   onClose: () => void;
 }
 
-export const DropMediaPreviewModal: React.FC<DropMediaPreviewModalProps> = ({
-  drop,
-  insets,
-  isMuted,
-  onToggleMute,
-  onClose,
-}) => {
-  const { width, height } = useWindowDimensions();
-  const [imageFailed, setImageFailed] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
-  const [elapsedMs, setElapsedMs] = useState(0);
-  const lastTickRef = useRef<number>(Date.now());
+export const DropMediaPreviewModal: React.FC<DropMediaPreviewModalProps> =
+  React.memo(({
+    drop: propDrop,
+    insets,
+    isMuted,
+    onToggleMute,
+    onClose,
+  }) => {
+    const { width, height } = useWindowDimensions();
+    const [imageFailed, setImageFailed] = useState(false);
+    const [isPaused, setIsPaused] = useState(false);
+    const [elapsedMs, setElapsedMs] = useState(0);
+    const [isExiting, setIsExiting] = useState(false);
+    const lastTickRef = useRef<number>(Date.now());
+    const cachedDropRef = useRef<DropItem | null>(null);
+    if (propDrop) cachedDropRef.current = propDrop;
+    const drop = propDrop ?? cachedDropRef.current;
 
-  const fadeOpacity = useSharedValue(0);
-  const kenBurnsScale = useSharedValue(1.01);
+    const kenBurnsScale = useSharedValue(1.01);
 
-  const visible = drop !== null;
-  const resolved = drop ? resolveDropContent(drop) : null;
-  const isVideo = resolved?.mediaType === 'video';
-  const isReel = resolved?.mediaType === 'reel';
-  const durationSec = resolved?.durationSec ?? 10;
-  const durationMs = durationSec * 1000;
+    const visible = propDrop !== null;
+    const resolved = drop ? resolveDropContent(drop) : null;
+    const isVideo = resolved?.mediaType === 'video';
+    const isReel = resolved?.mediaType === 'reel';
+    const durationSec = resolved?.durationSec ?? 10;
+    const durationMs = durationSec * 1000;
 
-  useEffect(() => {
-    setImageFailed(false);
-    setIsPaused(false);
-    setElapsedMs(0);
-    fadeOpacity.value = withTiming(visible ? 1 : 0, {
-      duration: visible ? 190 : 140,
-      easing: Easing.out(Easing.quad),
-    });
-  }, [drop?.id, fadeOpacity, visible]);
-
-  useEffect(() => {
-    if (!visible) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [onClose, visible]);
-
-  useEffect(() => {
-    if (!visible || Platform.OS !== 'web') return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
+    useEffect(() => {
+      if (visible) {
+        setImageFailed(false);
+        setIsPaused(false);
+        setElapsedMs(0);
+        setIsExiting(false);
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, visible]);
+    }, [propDrop?.id, visible]);
 
-  useEffect(() => {
-    if (!visible || !isReel || isPaused) {
-      cancelAnimation(kenBurnsScale);
-      return;
-    }
+    useEffect(() => {
+      if (!visible || isExiting || !isReel || isPaused) {
+        cancelAnimation(kenBurnsScale);
+        return;
+      }
 
-    lastTickRef.current = Date.now();
-    const timer = setInterval(() => {
-      const now = Date.now();
-      const delta = now - lastTickRef.current;
-      lastTickRef.current = now;
-      setElapsedMs((prev) => (prev + delta) % durationMs);
-    }, 100);
+      lastTickRef.current = Date.now();
+      const timer = setInterval(() => {
+        const now = Date.now();
+        const delta = now - lastTickRef.current;
+        lastTickRef.current = now;
+        setElapsedMs((prev) => (prev + delta) % durationMs);
+      }, 100);
 
-    kenBurnsScale.value = withRepeat(
-      withSequence(
-        withTiming(1.06, { duration: 4200, easing: Easing.inOut(Easing.quad) }),
-        withTiming(1.01, { duration: 4200, easing: Easing.inOut(Easing.quad) }),
-      ),
-      -1,
-      true,
-    );
+      kenBurnsScale.value = withRepeat(
+        withSequence(
+          withTiming(1.06, { duration: 4200, easing: Easing.inOut(Easing.quad) }),
+          withTiming(1.01, { duration: 4200, easing: Easing.inOut(Easing.quad) }),
+        ),
+        -1,
+        true,
+      );
 
-    return () => {
-      clearInterval(timer);
-      cancelAnimation(kenBurnsScale);
-    };
-  }, [durationMs, isPaused, isReel, kenBurnsScale, visible]);
+      return () => {
+        clearInterval(timer);
+        cancelAnimation(kenBurnsScale);
+      };
+    }, [durationMs, isExiting, isPaused, isReel, kenBurnsScale, visible]);
 
-  const fadeStyle = useAnimatedStyle(() => ({
-    opacity: fadeOpacity.value,
-  }));
+    const mediaAnimStyle = useAnimatedStyle(() => ({
+      transform: isReel ? [{ scale: kenBurnsScale.value }] : [],
+    }));
 
-  const mediaAnimStyle = useAnimatedStyle(() => ({
-    transform: isReel ? [{ scale: kenBurnsScale.value }] : [],
-  }));
+    const progressRatio = Math.min(1, elapsedMs / durationMs);
+    const currentSec = Math.min(durationSec, Math.floor((elapsedMs + 250) / 1000));
 
-  if (!drop || !resolved) return null;
+    return (
+      <SmoothTransitionOverlay
+        visible={visible}
+        variant="sheet"
+        alignContent="stretch"
+        zIndex={85}
+        dismissOnBackdropPress={false}
+        onBeginClose={() => setIsExiting(true)}
+        onClose={onClose}
+      >
+        {({ requestClose, isClosing }) => {
+          if (!drop || !resolved) return null;
 
-  const progressRatio = Math.min(1, elapsedMs / durationMs);
-  const currentSec = Math.min(durationSec, Math.floor((elapsedMs + 250) / 1000));
-
-  return (
-    <Animated.View style={[styles.root, fadeStyle]} pointerEvents="box-none">
-      {isVideo ? (
-        <View style={styles.videoModalStage}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={onClose}
-            accessibilityLabel="Close video preview"
-          />
-          <InteractiveVideoPlayer
-            uri={resolved.mediaUrl}
-            backdropGradient={drop.backdropGradient}
-            durationSec={resolved.durationSec}
-            aspectRatio={resolved.aspectRatio}
-            maxWidth={Math.max(240, width - 28)}
-            maxHeight={Math.max(240, height - insets.top - insets.bottom - 130)}
-            isActive={visible}
-            isMuted={isMuted}
-            onToggleMute={onToggleMute}
-            variant="standalone"
-          />
-        </View>
-      ) : (
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={isReel ? () => setIsPaused((p) => !p) : onClose}
-          accessibilityRole="button"
-          accessibilityLabel={
-            isReel ? (isPaused ? 'Resume reel' : 'Pause reel') : 'Close preview'
-          }
-        >
+          return (
+            <View style={styles.root} pointerEvents="box-none">
+              {isVideo ? (
+                <View style={styles.videoModalStage}>
+                  <Pressable
+                    style={StyleSheet.absoluteFill}
+                    onPress={requestClose}
+                    accessibilityLabel="Close video preview"
+                  />
+                  <InteractiveVideoPlayer
+                    dropId={drop.id}
+                    uri={resolved.mediaUrl}
+                    backdropGradient={drop.backdropGradient}
+                    durationSec={resolved.durationSec}
+                    aspectRatio={resolved.aspectRatio}
+                    maxWidth={Math.max(240, width - 28)}
+                    maxHeight={Math.max(240, height - insets.top - insets.bottom - 130)}
+                    edgeToEdge={false}
+                    isActive={visible && !isClosing}
+                    isMuted={isMuted}
+                    onToggleMute={onToggleMute}
+                  />
+                </View>
+              ) : (
+                <Pressable
+                  style={StyleSheet.absoluteFill}
+                  onPress={isReel ? () => setIsPaused((p) => !p) : requestClose}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isReel ? (isPaused ? 'Resume reel' : 'Pause reel') : 'Close preview'
+                  }
+                >
           <View style={styles.mediaStage}>
             {resolved.mediaUrl && !imageFailed ? (
               <Animated.View style={[styles.imageWrap, mediaAnimStyle]}>
@@ -208,7 +198,7 @@ export const DropMediaPreviewModal: React.FC<DropMediaPreviewModalProps> = ({
         <Pressable
           onPress={() => {
             triggerLightHaptic();
-            onClose();
+            requestClose();
           }}
           style={styles.closeBtn}
           hitSlop={8}
@@ -285,19 +275,19 @@ export const DropMediaPreviewModal: React.FC<DropMediaPreviewModalProps> = ({
           </View>
         </View>
       )}
-    </Animated.View>
-  );
-};
+            </View>
+          );
+        }}
+      </SmoothTransitionOverlay>
+    );
+  });
 
 const styles = StyleSheet.create({
   root: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    flex: 1,
+    width: '100%',
+    height: '100%',
     backgroundColor: COLORS.obsidian,
-    zIndex: 85,
   },
   mediaStage: {
     flex: 1,

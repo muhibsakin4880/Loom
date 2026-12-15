@@ -29,6 +29,11 @@ export const CTA_CHANNELS: CtaChannel[] = [
     instruction: '📷 Photo · 🎬 Reel · ✍️ Status & Story',
     category: 'Fun',
     architectHandle: '@rafiq',
+    // FLASH + DROP CAP: 2h 14m 09s window AND 3 spots left — whichever hits first.
+    isFlash: true,
+    expiresAt: Date.now() + 8049000,
+    maxDrops: 18403,
+    lastContributionAt: Date.now(),
     formatRule: 'Mixed',
     baseDropsCount: 18400,
     tunedInCount: 6200,
@@ -60,6 +65,43 @@ export const CTA_CHANNELS: CtaChannel[] = [
         mediaUrl:
           'https://images.unsplash.com/photo-1519501025264-65ba15a82390?auto=format&fit=crop&w=1080&q=80',
         backdropGradient: ['#1E1216', '#100E14', '#09090B'],
+        comments: [
+          {
+            id: 'cm-vibe1-1',
+            authorHandle: '@maya.ux',
+            authorName: 'Maya Rahman',
+            authorAvatar:
+              'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=640&q=80',
+            text: 'Monsoon nights in Dhaka genuinely have their own natural color grade.',
+            sparksCount: 42,
+            createdAt: '1m',
+          },
+          {
+            id: 'cm-vibe1-2',
+            authorHandle: '@kabir.lens',
+            authorName: 'Kabir Chowdhury',
+            authorAvatar:
+              'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=640&q=80',
+            text: 'Caught this exact glass reflection near the flyover.',
+            mediaType: 'photo',
+            mediaUrl:
+              'https://images.unsplash.com/photo-1516483638261-f4dbaf036963?auto=format&fit=crop&w=1080&q=80',
+            sparksCount: 18,
+            createdAt: '3m',
+          },
+          {
+            id: 'cm-vibe1-3',
+            authorHandle: '@sadia.dhaka',
+            authorName: 'Sadia Afrin',
+            authorAvatar:
+              'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=640&q=80',
+            text: 'This is the vibe.',
+            mediaType: 'gif',
+            mediaUrl: 'https://media.giphy.com/media/8KXshjTuyHTHT4vY23/giphy.gif',
+            sparksCount: 27,
+            createdAt: '6m',
+          },
+        ],
       },
       // Pre-seeded Drop #6 for @you: Reel in WHAT'S YOUR VIBE RIGHT NOW? (0:08 · ⚡ 510 · 3.2k views)
       {
@@ -102,6 +144,18 @@ export const CTA_CHANNELS: CtaChannel[] = [
         mediaUrl:
           'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=1280&h=720&q=80',
         backdropGradient: ['#0D0D11', '#0B0B0E', '#09090B'],
+        comments: [
+          {
+            id: 'cm-video1-1',
+            authorHandle: '@tania.reads',
+            authorName: 'Tania Zaman',
+            authorAvatar:
+              'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=640&q=80',
+            text: 'Leaving the sound uncut is what makes two minutes fly by.',
+            sparksCount: 24,
+            createdAt: '2m',
+          },
+        ],
       },
       // Drop 2: Pure Short Status (Layout A Short: 1–4 lines frameless typography)
       {
@@ -237,6 +291,10 @@ export const CTA_CHANNELS: CtaChannel[] = [
     title: '10-SEC CITY VIEW',
     category: 'City',
     architectHandle: '@mateo_v',
+    // ULTRA-URGENT FLASH: watch 00:00:45 hit 00:00:00 and lock out drops live
+    isFlash: true,
+    expiresAt: Date.now() + 45000,
+    lastContributionAt: Date.now(),
     formatRule: 'Reel',
     baseDropsCount: 11400,
     tunedInCount: 4100,
@@ -388,6 +446,9 @@ export const CTA_CHANNELS: CtaChannel[] = [
     title: 'CURRENT STATUS IN 1 LINE',
     category: 'Lifestyle',
     architectHandle: '@nadia',
+    // EXPIRED FLASH: immediate locked archive state on load
+    isFlash: true,
+    expiresAt: Date.now() - 60000,
     formatRule: 'Text Status',
     baseDropsCount: 15100,
     tunedInCount: 3900,
@@ -537,6 +598,9 @@ export const CTA_CHANNELS: CtaChannel[] = [
     instruction: 'Keep it real — no cleaning up first!',
     category: 'Lifestyle',
     architectHandle: '@you',
+    // ARCHITECT PRESSURE: cooling Loom visible immediately in Own Profile + Grid
+    pulseStatus: 'cooling',
+    lastContributionAt: Date.now() - 3 * 3600000,
     formatRule: 'Photo',
     baseDropsCount: 14200,
     baseViewsCount: 13000,
@@ -559,6 +623,18 @@ export const CTA_CHANNELS: CtaChannel[] = [
         imageUrl:
           'https://images.unsplash.com/photo-1547082299-de196ea013d6?auto=format&fit=crop&w=1080&q=80',
         backdropGradient: ['#19181F', '#111015', '#09090B'],
+        comments: [
+          {
+            id: 'cm-wsyou-1',
+            authorHandle: '@farhan.brew',
+            authorName: 'Farhan Tanzeem',
+            authorAvatar:
+              'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=640&q=80',
+            text: 'Warm desk lamp plus dark IDE is unbeatable after 10 PM.',
+            sparksCount: 15,
+            createdAt: '4m',
+          },
+        ],
       },
       // Pre-seeded Demo Video #1: Standalone 16:9 Landscape Video (1:24) + light 1-line caption
       {
@@ -872,6 +948,10 @@ export const CTA_CHANNELS: CtaChannel[] = [
     instruction: 'Desk cup, café vibe, or 2 AM pour.',
     category: 'Lifestyle',
     architectHandle: '@you',
+    pulseStatus: 'hot',
+    lastContributionAt: Date.now() - 8 * 60000,
+    // Evergreen + 1 spot left: one Quick Drop hits the cap -> live Loom Full lockout.
+    maxDrops: 3801,
     formatRule: 'Mixed',
     baseDropsCount: 3800,
     baseViewsCount: 4500,
@@ -882,6 +962,7 @@ export const CTA_CHANNELS: CtaChannel[] = [
     momentumText: '🔥 18 people dropped in the last 5m',
     trendingRank: 6,
     freshRank: 6,
+    // Seeded demo lineage: spun from a comment on @tarik.lens's vibe-1 Drop.
     drops: [
       // Pre-seeded Drop #5 for @you: Photo in LATE NIGHT COFFEE (⚡ 276 · 1.4k views)
       {
@@ -976,6 +1057,10 @@ export const CTA_CHANNELS: CtaChannel[] = [
     instruction: 'One honest sentence you learned the hard way.',
     category: 'Opinion',
     architectHandle: '@you',
+    pulseStatus: 'steady',
+    lastContributionAt: Date.now() - 26 * 3600000,
+    // Pre-seeded full evergreen Loom -> "Full · 920/920" visible immediately.
+    maxDrops: 920,
     formatRule: 'Text Status',
     baseDropsCount: 920,
     baseViewsCount: 0,
@@ -986,6 +1071,7 @@ export const CTA_CHANNELS: CtaChannel[] = [
     momentumText: '🔥 14 people dropped in the last 5m',
     trendingRank: 7,
     freshRank: 7,
+    // Seeded demo lineage: spun from a comment on @omar.dev's st-1 Drop.
     drops: [
       {
         id: 'lesson-1',

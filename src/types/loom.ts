@@ -12,6 +12,47 @@ export type CtaCategory = 'Trending' | 'Fun' | 'Lifestyle' | 'Opinion' | 'City';
 
 export type DropAccessMode = 'everyone' | 'followers' | 'selected';
 
+export type CommentMediaType = 'photo' | 'gif' | null;
+
+/** Architect Pressure pulse state on a Loom owned by the current user. */
+export type PulseStatus = 'hot' | 'steady' | 'cooling';
+
+/** Hard-streak state for the signed-in Architect. Real stakes on expiration. */
+export interface UserStreakState {
+  streakDays: number;
+  hasDroppedToday: boolean;
+  streakExpiresAt: number;
+}
+
+/** One flat, plain comment. No nesting, no branches, no view stack. */
+export interface DropComment {
+  id: string;
+  authorHandle: string;
+  authorName: string;
+  authorAvatar: string;
+  text?: string;
+  mediaType?: CommentMediaType;
+  mediaUrl?: string;
+  sparksCount: number;
+  isSparked?: boolean;
+  createdAt: string;
+}
+
+/** Unpublished comment draft (text and/or one staged attachment). */
+export interface CommentDraft {
+  text?: string;
+  mediaType?: CommentMediaType;
+  mediaUrl?: string;
+}
+
+export type DiscoverTabFilter = 'all' | 'looms' | 'creators';
+
+export type DiscoverCatalogueSectionKey =
+  | 'creators_to_follow'
+  | 'looms_you_may_like'
+  | 'similar_creators'
+  | 'similar_looms';
+
 export interface DropAuthor {
   handle: string;
   initials: string;
@@ -34,7 +75,7 @@ export interface DropItem {
   mediaUrl?: string;
   durationSec?: number;
   aspectRatio?: number;
-  // Legacy / existing capture fields (kept backward-compatible for Steps 2–3)
+  // Legacy / existing capture fields (kept backward-compatible)
   imageUrl?: string;
   videoDurationSec?: number;
   // Ambient dark gradient backdrop
@@ -44,6 +85,8 @@ export interface DropItem {
   moodPill?: string;
   headline?: string;
   readTimeLabel?: string;
+  // Plain comments (flat, text / photo / GIF)
+  comments?: DropComment[];
 }
 
 export interface CtaChannel {
@@ -52,6 +95,16 @@ export interface CtaChannel {
   instruction?: string;
   category?: CtaCategory;
   architectHandle: string;
+  /** Flash Loom: a hard countdown window. Drops lock the instant `expiresAt` passes. */
+  isFlash?: boolean;
+  /** Unix timestamp (ms) when the window closes; `null` for evergreen Looms. */
+  expiresAt?: number | null;
+  /** Architect Pressure pulse — only meaningful on Looms owned by the current user. */
+  pulseStatus?: PulseStatus;
+  /** Last time the Architect contributed (Drop / comment / share) to this Loom. */
+  lastContributionAt?: number;
+  /** Hard Drop Cap / limited slots. `null` or `undefined` means unlimited. */
+  maxDrops?: number | null;
   /** Controls who may upload Drops; viewing, Sparking, Sharing, and Tuning In remain public. */
   dropAccess?: DropAccessMode;
   /** Whitelisted @handles when dropAccess === 'selected'. */
@@ -88,7 +141,14 @@ export type PendingAuthAction =
   | { type: 'profile' }
   | { type: 'follow'; creatorHandle: string }
   | { type: 'follow_to_drop'; creatorHandle: string; channel: CtaChannel }
-  | { type: 'tune_in'; channel: CtaChannel };
+  | { type: 'tune_in'; channel: CtaChannel }
+  | {
+      type: 'comment';
+      channelId: string;
+      dropId: string;
+      draft: CommentDraft;
+    }
+  | { type: 'spark_comment'; channelId: string; dropId: string; commentId: string };
 
 export interface MockCaptureOption {
   id: string;

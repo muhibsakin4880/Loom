@@ -25,6 +25,12 @@ export const COLORS = {
 
   // Status
   liveGreen: '#22C55E',
+
+  // Loss Aversion / Urgency (Enterprise Obsidian restraint)
+  glassUrgency: 'rgba(18, 18, 22, 0.86)',
+  glassMuted: 'rgba(20, 20, 24, 0.72)',
+  coralCriticalBorder: 'rgba(255, 79, 43, 0.45)',
+  coralHairline: 'rgba(255, 79, 43, 0.35)',
 } as const;
 
 export const FONTS = {

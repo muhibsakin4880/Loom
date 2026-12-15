@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  BackHandler,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -44,6 +43,7 @@ import {
 } from '../../data/mockCaptureAssets';
 import { COLORS, FONTS } from '../../theme/tokens';
 import { GlassSurface } from '../common/GlassSurface';
+import { useOverlayBackStack } from '../common/SmoothTransitionOverlay';
 import {
   ArrowLeftIcon,
   ChevronUpTinyIcon,
@@ -276,24 +276,10 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
     stopRecordingTimer,
   ]);
 
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      requestBackOrClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [requestBackOrClose]);
-
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        requestBackOrClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [requestBackOrClose]);
+  useOverlayBackStack(true, 94, () => {
+    requestBackOrClose();
+    return true;
+  });
 
   const attachPhotoOption = useCallback((option: MockCaptureOption) => {
     triggerLightHaptic();

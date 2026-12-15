@@ -25,18 +25,31 @@ import { EdgeInsets } from 'react-native-safe-area-context';
 import { DropItem } from '../../types/loom';
 import { COLORS, FONTS } from '../../theme/tokens';
 import { GlassSurface } from '../common/GlassSurface';
-import { InteractiveVideoPlayer } from '../common/InteractiveVideoPlayer';
+import {
+  InteractiveVideoPlayer,
+  VideoPlaybackSnapshot,
+  VideoSyncSignal,
+} from '../common/InteractiveVideoPlayer';
 import {
   CameraIcon,
   CheckIcon,
+  LandscapeVideoIcon,
+  MoreHorizontalIcon,
   PauseIcon,
   PlayBadgeIcon,
   PlusIcon,
+  ShareIcon,
+  SparkIcon,
+  ThreadIcon,
   VolumeActiveIcon,
   VolumeMutedIcon,
 } from '../icons/LoomIcons';
-import { resolveDropContent } from '../../utils/dropContent';
-import { formatDurationMMSS } from '../../utils/format';
+import { estimateTextLines, resolveDropContent } from '../../utils/dropContent';
+import {
+  formatCompactCount,
+  formatDurationMMSS,
+  formatSparkCount,
+} from '../../utils/format';
 import { triggerLightHaptic } from '../../utils/haptics';
 
 interface DropCanvasCardProps {
@@ -60,13 +73,24 @@ interface DropCanvasCardProps {
   splashReplayKey?: number;
   isAuthorFollowing?: boolean;
   currentUserHandle?: string | null;
+  sparkCount?: number;
+  isSparked?: boolean;
+  onToggleSpark?: () => void;
+  onShareDropOrCta?: () => void;
+  onOpenDropMenu?: () => void;
+  onOpenFullscreenVideo?: (
+    drop: DropItem,
+    snapshot: VideoPlaybackSnapshot,
+  ) => void;
+  videoSyncSignal?: VideoSyncSignal | null;
   onOpenCreatorProfile?: (handle: string) => void;
   onQuickFollowCreator?: (handle: string) => void;
   onOpenReadingView?: (drop: DropItem) => void;
   onOpenMediaPreview?: (drop: DropItem) => void;
+  onOpenComments?: (drop: DropItem) => void;
 }
 
-export const DropCanvasCard: React.FC<DropCanvasCardProps> = ({
+export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
   drop,
   width,
   height,
@@ -82,10 +106,18 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = ({
   splashReplayKey = 0,
   isAuthorFollowing = false,
   currentUserHandle = null,
+  sparkCount,
+  isSparked = false,
+  onToggleSpark,
+  onShareDropOrCta,
+  onOpenDropMenu,
+  onOpenFullscreenVideo,
+  videoSyncSignal = null,
   onOpenCreatorProfile,
   onQuickFollowCreator,
   onOpenReadingView,
   onOpenMediaPreview,
+  onOpenComments,
 }) => {
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
@@ -98,6 +130,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = ({
   const prevAuthorFollowingRef = useRef(isAuthorFollowing);
   const prevFollowDropIdRef = useRef(drop.id);
   const followMorphTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevVideoSparkedRef = useRef(isSparked);
 
   const imageOpacity = useSharedValue(0);
   const shimmerPulse = useSharedValue(0.45);
@@ -111,14 +144,15 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = ({
   const playPulseScale = useSharedValue(0.85);
   const followBadgeScale = useSharedValue(1);
   const followBadgeOpacity = useSharedValue(1);
+  const videoSparkScale = useSharedValue(1);
 
   const resolved = resolveDropContent(drop);
-  const isCenteredVideo =
-    resolved.layout === 'media_first' && resolved.mediaType === 'video';
+  const isVideoDrop =
+    resolved.mediaType === 'video' && Boolean(resolved.mediaUrl);
   const isFullBleedReel =
     resolved.layout === 'media_first' && resolved.mediaType === 'reel';
   const isFullBleedMedia =
-    resolved.layout === 'media_first' && !isCenteredVideo;
+    resolved.layout === 'media_first' && !isVideoDrop;
   const hasAnyMedia =
     resolved.mediaType !== null &&
     resolved.mediaType !== 'video' &&
@@ -135,6 +169,17 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = ({
     setReelElapsedMs(0);
     imageOpacity.value = 0;
   }, [drop.id, imageOpacity]);
+
+  // Spark spring bounce for horizontal Video action bar
+  useEffect(() => {
+    if (isSparked && !prevVideoSparkedRef.current) {
+      videoSparkScale.value = withSequence(
+        withSpring(1.24, { damping: 10, stiffness: 360 }),
+        withSpring(1, { damping: 14, stiffness: 260 }),
+      );
+    }
+    prevVideoSparkedRef.current = isSparked;
+  }, [isSparked, videoSparkScale]);
 
   // Brief "+" -> "✓" morph then soft fade-out when creator becomes followed
   useEffect(() => {
@@ -402,6 +447,10 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = ({
     transform: [{ scale: followBadgeScale.value }],
   }));
 
+  const videoSparkAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: videoSparkScale.value }],
+  }));
+
   const isOwnDrop =
     Boolean(currentUserHandle) && drop.author.handle === currentUserHandle;
   const showQuickFollowBadge =
@@ -438,47 +487,48 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = ({
       : navHeight + 186;
   const readingRightPad = isPreview ? 22 : 76;
 
-  // Layout C attached media frame sizing
+  // Layout C attached media frame sizing (for Photo & 10s Reel attachments)
   const attachedFrameHeight = Math.min(
     isCompactWidth ? 164 : 204,
     Math.max(136, Math.round(height * 0.255)),
   );
-  const attachedVideoMaxWidth = Math.max(210, width - 22 - readingRightPad);
-  const attachedVideoMaxHeight = isCompactWidth ? 200 : 230;
   const attachedDurationLabel = formatDurationMMSS(resolved.durationSec);
 
-  // Layout B2 standalone centered Video stage bounds (stays clear of top HUD & bottom right rail)
-  const videoStageTop = isPreview
-    ? insets.top + 86
-    : isCollectionViewer
-      ? insets.top + 74
-      : insets.top + 162;
-  const videoStageBottom = isPreview
-    ? Math.max(insets.bottom, 16) + 96
-    : isCollectionViewer
-      ? navHeight + 52
-      : Math.max(contributorBottom + 150, 266);
-  const videoCaptionReserve = resolved.caption
-    ? resolved.isCaptionLong
-      ? 60
-      : 42
-    : 0;
-  const videoStageMaxWidth = Math.max(220, width - 32);
-  const videoStageMaxHeight = Math.max(
-    180,
-    height - videoStageTop - videoStageBottom - videoCaptionReserve,
-  );
-  const standaloneVideoRenderedWidth = useMemo(() => {
-    const ratio = resolved.aspectRatio > 0 ? resolved.aspectRatio : 16 / 9;
-    const rawH = Math.round(videoStageMaxWidth / ratio);
-    if (rawH + 48 > videoStageMaxHeight) {
-      const clampedH = Math.max(120, videoStageMaxHeight - 48);
-      return Math.min(videoStageMaxWidth, Math.round(clampedH * ratio));
-    }
-    return videoStageMaxWidth;
-  }, [resolved.aspectRatio, videoStageMaxHeight, videoStageMaxWidth]);
+  // Enterprise Edge-to-Edge Video Cinema stack sizing (Main Home Feed & Collection Viewer)
+  const videoDescriptionCopy = resolved.bodyText ?? resolved.caption;
+  const isVideoDescLong =
+    Boolean(videoDescriptionCopy) &&
+    (resolved.isLongTextWithMedia ||
+      resolved.isCaptionLong ||
+      estimateTextLines(videoDescriptionCopy, isCompactWidth ? 36 : 42) > 3);
+  const hasVideoDescription = Boolean(resolved.title || videoDescriptionCopy);
 
-  // Pure obsidian gradient for text-forward & centered Video posts; preserve atmospheric base for full-bleed Photo/Reel
+  const videoStackTop = isPreview
+    ? insets.top + 84
+    : isCollectionViewer
+      ? insets.top + 66
+      : insets.top + 150;
+  const videoStackBottom = isPreview
+    ? Math.max(insets.bottom, 16) + 90
+    : isCollectionViewer
+      ? navHeight + 24
+      : 94;
+  const actionStripReserve = 56;
+  const descReserve = hasVideoDescription ? (isVideoDescLong ? 104 : 80) : 0;
+  const videoCinemaMaxHeight = Math.max(
+    165,
+    height - videoStackTop - videoStackBottom - actionStripReserve - descReserve,
+  );
+  const resolvedSparkCount = sparkCount ?? drop.sparks;
+  const commentCount = drop.comments?.length ?? 0;
+  const displayCommentLabel =
+    commentCount >= 1000 ? formatCompactCount(commentCount) : String(commentCount);
+  const displaySparkLabel =
+    resolvedSparkCount >= 1000
+      ? formatCompactCount(resolvedSparkCount)
+      : formatSparkCount(resolvedSparkCount);
+
+  // Pure obsidian gradient for text-forward & Video posts; preserve atmospheric base for full-bleed Photo/Reel
   const canvasGradient: readonly [string, string, string] = isFullBleedMedia
     ? drop.backdropGradient
     : ['#0C0C10', '#0A0A0D', '#09090B'];
@@ -493,59 +543,278 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = ({
       />
 
       {/* ==================================================================== */}
-      {/* LAYOUT B2: Centered Natural Aspect-Ratio Video + Seek Bar            */}
+      {/* ENTERPRISE VIDEO DROP INTERFACE (Home Feed & Collection Viewer)      */}
       {/* ==================================================================== */}
-      {isCenteredVideo && (
+      {isVideoDrop && (
         <View
           style={[
-            styles.videoCenterStage,
+            styles.videoCinemaColumn,
             {
-              paddingTop: videoStageTop,
-              paddingBottom: videoStageBottom,
+              paddingTop: videoStackTop,
+              paddingBottom: videoStackBottom,
             },
           ]}
           pointerEvents="box-none"
         >
+          {/* 1. 100% Edge-to-Edge Natural-Ratio Video Stage with Ambient Glow */}
           <InteractiveVideoPlayer
+            dropId={drop.id}
             uri={resolved.mediaUrl}
             backdropGradient={drop.backdropGradient}
             durationSec={resolved.durationSec}
             aspectRatio={resolved.aspectRatio}
-            maxWidth={videoStageMaxWidth}
-            maxHeight={videoStageMaxHeight}
+            maxWidth={width}
+            maxHeight={videoCinemaMaxHeight}
+            edgeToEdge
+            showAmbientGlow
             isActive={isActive}
             isMuted={isMuted}
             onToggleMute={onToggleMute}
             shouldSuppressTap={shouldSuppressTap}
             onScrubStateChange={onScrubStateChange}
-            variant="standalone"
+            onOpenFullscreen={
+              onOpenFullscreenVideo
+                ? (snap) => onOpenFullscreenVideo(drop, snap)
+                : undefined
+            }
+            syncSignal={videoSyncSignal}
             splashReplayKey={splashReplayKey}
           />
 
-          {resolved.caption && (
-            <View
-              style={[
-                styles.videoCaptionBox,
-                { width: standaloneVideoRenderedWidth },
-              ]}
-              pointerEvents="box-none"
-            >
-              <Text style={styles.captionText} numberOfLines={2} pointerEvents="none">
-                {resolved.caption}
-              </Text>
-              {resolved.isCaptionLong && onOpenReadingView && (
+          {/* 2. Sleek Horizontal Engagement & Creator Strip Directly Below Stage */}
+          <View style={styles.videoActionStrip} pointerEvents="box-none">
+            {!isCollectionViewer ? (
+              <View style={styles.videoAuthorGroup} pointerEvents="box-none">
+                <View style={styles.videoAvatarWrap} pointerEvents="box-none">
+                  <Pressable
+                    onPress={() => {
+                      if (
+                        isPreview ||
+                        !onOpenCreatorProfile ||
+                        shouldSuppressTap?.()
+                      ) {
+                        return;
+                      }
+                      triggerLightHaptic();
+                      onOpenCreatorProfile(drop.author.handle);
+                    }}
+                    disabled={isPreview || !onOpenCreatorProfile}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 2 }}
+                    accessibilityRole={
+                      onOpenCreatorProfile && !isPreview ? 'button' : 'none'
+                    }
+                    accessibilityLabel={`Open profile ${drop.author.handle}`}
+                  >
+                    <View
+                      style={[
+                        styles.videoAvatarCircle,
+                        { backgroundColor: drop.author.avatarColor },
+                      ]}
+                    >
+                      <Text style={styles.videoAvatarInitials}>
+                        {drop.author.initials}
+                      </Text>
+                    </View>
+                  </Pressable>
+
+                  {showQuickFollowBadge && (
+                    <Animated.View
+                      style={[styles.quickFollowBadgeWrap, followBadgeAnimStyle]}
+                    >
+                      <Pressable
+                        onPress={() => {
+                          if (morphingFollowCheck || shouldSuppressTap?.()) return;
+                          triggerLightHaptic();
+                          onQuickFollowCreator?.(drop.author.handle);
+                        }}
+                        disabled={morphingFollowCheck}
+                        hitSlop={10}
+                        style={({ pressed }) => [
+                          styles.quickFollowBadge,
+                          morphingFollowCheck && styles.quickFollowBadgeDone,
+                          pressed && styles.quickFollowPressed,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Follow ${drop.author.handle}`}
+                      >
+                        {morphingFollowCheck ? (
+                          <CheckIcon size={9.5} color={COLORS.white} />
+                        ) : (
+                          <PlusIcon size={9.5} color={COLORS.white} />
+                        )}
+                      </Pressable>
+                    </Animated.View>
+                  )}
+                </View>
+
+                <Pressable
+                  onPress={() => {
+                    if (
+                      isPreview ||
+                      !onOpenCreatorProfile ||
+                      shouldSuppressTap?.()
+                    ) {
+                      return;
+                    }
+                    triggerLightHaptic();
+                    onOpenCreatorProfile(drop.author.handle);
+                  }}
+                  disabled={isPreview || !onOpenCreatorProfile}
+                  style={styles.videoAuthorMeta}
+                  accessibilityRole={
+                    onOpenCreatorProfile && !isPreview ? 'button' : 'none'
+                  }
+                  accessibilityLabel={`View creator ${drop.author.handle}`}
+                >
+                  <Text style={styles.videoAuthorHandle} numberOfLines={1}>
+                    {drop.author.handle}
+                  </Text>
+                  <Text style={styles.videoAuthorSub} numberOfLines={1}>
+                    {drop.author.city} · {drop.timeAgo}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              /* Inside Collection Viewer: keep contributor deduplicated inside bottom dock */
+              <View style={styles.viewerVideoBadgePill} pointerEvents="none">
+                <LandscapeVideoIcon size={12} color={COLORS.coralGlow} />
+                <Text style={styles.viewerVideoBadgeText}>
+                  VIDEO · {attachedDurationLabel}
+                </Text>
+              </View>
+            )}
+
+            <View style={styles.videoActionBtnRow} pointerEvents="box-none">
+              <Pressable
+                onPress={() => {
+                  if (!onToggleSpark || shouldSuppressTap?.()) return;
+                  triggerLightHaptic();
+                  onToggleSpark();
+                }}
+                disabled={!onToggleSpark}
+                style={({ pressed }) => [
+                  styles.videoSparkPill,
+                  isSparked && styles.videoSparkPillActive,
+                  pressed && styles.pressedSoft,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`Spark video, ${resolvedSparkCount} sparks`}
+                accessibilityState={{ selected: isSparked }}
+              >
+                <Animated.View style={[styles.videoSparkInner, videoSparkAnimStyle]}>
+                  <SparkIcon
+                    size={15}
+                    color={isSparked ? COLORS.coral : COLORS.white}
+                    filled={isSparked}
+                  />
+                  <Text
+                    style={[
+                      styles.videoSparkCountText,
+                      isSparked && styles.videoSparkCountActive,
+                    ]}
+                  >
+                    {displaySparkLabel}
+                  </Text>
+                </Animated.View>
+              </Pressable>
+
+              {onOpenComments && !isPreview && (
+                <Pressable
+                  onPress={() => {
+                    if (shouldSuppressTap?.()) return;
+                    triggerLightHaptic();
+                    onOpenComments(drop);
+                  }}
+                  style={({ pressed }) => [
+                    styles.videoThreadPill,
+                    pressed && styles.pressedSoft,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open comments, ${commentCount} ${commentCount === 1 ? 'comment' : 'comments'}`}
+                >
+                  <View style={styles.videoThreadIconWrap} pointerEvents="none">
+                    <ThreadIcon size={15} color={COLORS.white} />
+                  </View>
+                  <Text style={styles.videoSparkCountText}>
+                    {displayCommentLabel}
+                  </Text>
+                </Pressable>
+              )}
+
+              {!isCollectionViewer && onShareDropOrCta && (
+                <Pressable
+                  onPress={() => {
+                    if (shouldSuppressTap?.()) return;
+                    triggerLightHaptic();
+                    onShareDropOrCta();
+                  }}
+                  style={({ pressed }) => [
+                    styles.videoCircleActionBtn,
+                    pressed && styles.pressedSoft,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Share video"
+                >
+                  <ShareIcon size={16} color={COLORS.white} />
+                </Pressable>
+              )}
+
+              {onOpenDropMenu && (isCollectionViewer || isOwnDrop) && (
+                <Pressable
+                  onPress={() => {
+                    if (shouldSuppressTap?.()) return;
+                    triggerLightHaptic();
+                    onOpenDropMenu();
+                  }}
+                  style={({ pressed }) => [
+                    styles.videoCircleActionBtn,
+                    pressed && styles.pressedSoft,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Video options menu"
+                >
+                  <MoreHorizontalIcon size={16} color={COLORS.white} />
+                </Pressable>
+              )}
+            </View>
+          </View>
+
+          {/* 3. Full-Width Frameless Title + Description / Caption (clamped 2–3 lines + Read more) */}
+          {hasVideoDescription && (
+            <View style={styles.videoDescriptionBlock} pointerEvents="box-none">
+              {resolved.title && (
+                <Text
+                  style={styles.videoDescTitle}
+                  numberOfLines={1}
+                  pointerEvents="none"
+                >
+                  {resolved.title}
+                </Text>
+              )}
+
+              {videoDescriptionCopy && (
+                <Text
+                  style={styles.videoDescBody}
+                  numberOfLines={3}
+                  pointerEvents="none"
+                >
+                  {videoDescriptionCopy}
+                </Text>
+              )}
+
+              {isVideoDescLong && onOpenReadingView && (
                 <Pressable
                   onPressIn={handlePressOrigin}
                   onPress={handleOpenReadMore}
                   style={({ pressed }) => [
-                    styles.captionMoreBtn,
+                    styles.videoReadMoreBtn,
                     pressed && styles.pressedSoft,
                   ]}
                   hitSlop={8}
                   accessibilityRole="button"
-                  accessibilityLabel="Read full caption"
+                  accessibilityLabel="Read full description"
                 >
-                  <Text style={styles.captionMoreText}>... more</Text>
+                  <Text style={styles.readMoreText}>Read more</Text>
                 </Pressable>
               )}
             </View>
@@ -710,7 +979,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = ({
       {/* ==================================================================== */}
       {/* LAYOUT C: Status Text + Attached Photo or 10s Reel (Text-First)      */}
       {/* ==================================================================== */}
-      {resolved.layout === 'text_with_media' && (
+      {resolved.layout === 'text_with_media' && !isVideoDrop && (
         <View
           style={[
             styles.textWithMediaZone,
@@ -765,26 +1034,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = ({
             </View>
           )}
 
-          {resolved.mediaUrl &&
-            (resolved.mediaType === 'video' ? (
-              <View style={styles.attachedVideoWrap} pointerEvents="box-none">
-                <InteractiveVideoPlayer
-                  uri={resolved.mediaUrl}
-                  backdropGradient={drop.backdropGradient}
-                  durationSec={resolved.durationSec}
-                  aspectRatio={resolved.aspectRatio}
-                  maxWidth={attachedVideoMaxWidth}
-                  maxHeight={attachedVideoMaxHeight}
-                  isActive={isActive}
-                  isMuted={isMuted}
-                  onToggleMute={onToggleMute}
-                  shouldSuppressTap={shouldSuppressTap}
-                  onScrubStateChange={onScrubStateChange}
-                  variant="compact"
-                  splashReplayKey={splashReplayKey}
-                />
-              </View>
-            ) : (
+          {resolved.mediaUrl && (
               <Pressable
                 onPressIn={handlePressOrigin}
                 onPress={handleOpenMediaTap}
@@ -843,22 +1093,24 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = ({
                   </>
                 )}
               </Pressable>
-            ))}
+            )}
         </View>
       )}
 
       {/* Soft bottom dark gradient scrim for Contributor Tag, Rail, and Hero CTA legibility */}
-      <LinearGradient
-        colors={[
-          'rgba(9, 9, 11, 0)',
-          'rgba(9, 9, 11, 0.44)',
-          'rgba(9, 9, 11, 0.88)',
-          '#09090B',
-        ]}
-        locations={[0, 0.36, 0.72, 1]}
-        style={[styles.bottomScrim, { height: navHeight + 235 }]}
-        pointerEvents="none"
-      />
+      {!isVideoDrop && (
+        <LinearGradient
+          colors={[
+            'rgba(9, 9, 11, 0)',
+            'rgba(9, 9, 11, 0.44)',
+            'rgba(9, 9, 11, 0.88)',
+            '#09090B',
+          ]}
+          locations={[0, 0.36, 0.72, 1]}
+          style={[styles.bottomScrim, { height: navHeight + 235 }]}
+          pointerEvents="none"
+        />
+      )}
 
       {/* TYPE A HUD: REEL Pill + Equalizer Waveform + Sound Toggle (Full-Bleed Reel only) */}
       {isFullBleedReel && (
@@ -942,8 +1194,8 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = ({
         </View>
       )}
 
-      {/* Contributor chrome lives in the collection viewer's bottom dock instead. */}
-      {!isCollectionViewer && (
+      {/* Contributor chrome lives in Video's horizontal strip or Collection Viewer's dock */}
+      {!isCollectionViewer && !isVideoDrop && (
         <View
           style={[styles.contributorRow, { bottom: contributorBottom }]}
           pointerEvents="box-none"
@@ -1053,26 +1305,179 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = ({
       )}
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   card: {
     backgroundColor: COLORS.obsidian,
     overflow: 'hidden',
   },
-  videoCenterStage: {
+  videoCinemaColumn: {
     flex: 1,
+    width: '100%',
+    justifyContent: 'center',
+  },
+  videoActionStrip: {
     paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  videoAuthorGroup: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  videoAvatarWrap: {
+    position: 'relative',
+    width: 38,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  videoCaptionBox: {
-    marginTop: 10,
-    alignSelf: 'center',
+  videoAvatarCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
   },
-  attachedVideoWrap: {
-    marginTop: 12,
+  videoAvatarInitials: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.white,
+  },
+  videoAuthorMeta: {
+    flex: 1,
+    minWidth: 0,
+  },
+  videoAuthorHandle: {
+    fontFamily: FONTS.bold,
+    fontSize: 14,
+    color: COLORS.white,
+  },
+  videoAuthorSub: {
+    marginTop: 1,
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.zincMuted,
+  },
+  viewerVideoBadgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(18, 18, 22, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  viewerVideoBadgeText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    letterSpacing: 0.35,
+    color: COLORS.zincLight,
+    fontVariant: ['tabular-nums'],
+  },
+  videoActionBtnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  videoSparkPill: {
+    minHeight: 38,
+    paddingHorizontal: 13,
+    borderRadius: 19,
+    backgroundColor: 'rgba(18, 18, 22, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    justifyContent: 'center',
+  },
+  videoSparkPillActive: {
+    backgroundColor: 'rgba(255, 79, 43, 0.16)',
+    borderColor: COLORS.coralBorder,
+  },
+  videoSparkInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  videoSparkCountText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: COLORS.white,
+    fontVariant: ['tabular-nums'],
+  },
+  videoSparkCountActive: {
+    color: COLORS.coralGlow,
+  },
+  videoThreadPill: {
+    minHeight: 38,
+    paddingHorizontal: 12,
+    borderRadius: 19,
+    backgroundColor: 'rgba(18, 18, 22, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  videoThreadIconWrap: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  commentDot: {
+    position: 'absolute',
+    top: -1,
+    right: -2,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: COLORS.coral,
+  },
+  videoCircleActionBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(18, 18, 22, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoDescriptionBlock: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+  },
+  videoDescTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 16,
+    lineHeight: 22,
+    color: COLORS.white,
+    marginBottom: 4,
+  },
+  videoDescBody: {
+    fontFamily: FONTS.regular,
+    fontSize: 14.5,
+    lineHeight: 21,
+    color: 'rgba(255, 255, 255, 0.86)',
+  },
+  videoReadMoreBtn: {
     alignSelf: 'flex-start',
+    marginTop: 4,
+    minHeight: 28,
+    justifyContent: 'center',
+    paddingRight: 16,
   },
   fullBleedImage: {
     width: '100%',

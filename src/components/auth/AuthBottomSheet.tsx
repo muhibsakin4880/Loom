@@ -1,7 +1,6 @@
-import React, { ComponentRef, useEffect, useRef, useState } from 'react';
+import React, { ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  BackHandler,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -12,18 +11,17 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  Easing,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
-  withTiming,
 } from 'react-native-reanimated';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import { LoomUser, PendingAuthAction } from '../../types/loom';
 import { DEFAULT_SIGNED_IN_USER } from '../../data/mockFeed';
 import { COLORS, FONTS } from '../../theme/tokens';
 import { LoomMark } from '../brand/LoomMark';
+import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
 import {
   ArrowLeftIcon,
   CloseIcon,
@@ -41,8 +39,8 @@ interface AuthBottomSheetProps {
 
 type AuthStep = 'options' | 'phone' | 'otp';
 
-export const AuthBottomSheet: React.FC<AuthBottomSheetProps> = ({
-  pendingAction,
+export const AuthBottomSheet: React.FC<AuthBottomSheetProps> = React.memo(({
+  pendingAction: propAction,
   insets,
   onDismiss,
   onAuthenticated,
@@ -57,13 +55,16 @@ export const AuthBottomSheet: React.FC<AuthBottomSheetProps> = ({
 
   const otpInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const authTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestCloseRef = useRef<() => void>(onDismiss);
+  const cachedActionRef = useRef<PendingAuthAction | null>(null);
+  if (propAction) cachedActionRef.current = propAction;
+  const pendingAction = propAction ?? cachedActionRef.current;
 
-  const translateY = useSharedValue(480);
-  const backdropOpacity = useSharedValue(0);
+  const dragY = useSharedValue(0);
   const googleScale = useSharedValue(1);
   const phoneBtnScale = useSharedValue(1);
 
-  const visible = pendingAction !== null;
+  const visible = propAction !== null;
 
   useEffect(() => {
     if (visible) {
@@ -72,20 +73,9 @@ export const AuthBottomSheet: React.FC<AuthBottomSheetProps> = ({
       setOtpInput('');
       setIsLoading(null);
       setErrorMsg(null);
-      backdropOpacity.value = withTiming(1, { duration: 220 });
-      translateY.value = withSpring(0, {
-        damping: 22,
-        stiffness: 250,
-        mass: 0.82,
-      });
-    } else {
-      backdropOpacity.value = withTiming(0, { duration: 160 });
-      translateY.value = withTiming(480, {
-        duration: 180,
-        easing: Easing.in(Easing.quad),
-      });
+      dragY.value = 0;
     }
-  }, [backdropOpacity, translateY, visible]);
+  }, [dragY, visible]);
 
   useEffect(() => {
     return () => {
@@ -93,60 +83,47 @@ export const AuthBottomSheet: React.FC<AuthBottomSheetProps> = ({
     };
   }, []);
 
-  // Android hardware back button dismissal
-  useEffect(() => {
-    if (!visible) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (step === 'otp') {
-        setStep('phone');
-        setErrorMsg(null);
-        return true;
-      }
-      if (step === 'phone') {
-        setStep('options');
-        setErrorMsg(null);
-        return true;
-      }
-      onDismiss();
+  const handleBackIntercept = useCallback(() => {
+    if (isLoading) return true;
+    if (step === 'otp') {
+      setStep('phone');
+      setErrorMsg(null);
       return true;
-    });
-    return () => sub.remove();
-  }, [onDismiss, step, visible]);
+    }
+    if (step === 'phone') {
+      setStep('options');
+      setErrorMsg(null);
+      return true;
+    }
+    return false;
+  }, [isLoading, step]);
 
-  const handleCloseWithAnimation = () => {
+  const triggerRequestClose = useCallback(() => {
     if (isLoading) return;
     triggerLightHaptic();
-    translateY.value = withTiming(480, { duration: 180 }, (finished) => {
-      if (finished) runOnJS(onDismiss)();
-    });
-  };
+    requestCloseRef.current();
+  }, [isLoading]);
 
   const panGesture = Gesture.Pan()
     .enabled(!isLoading)
     .activeOffsetY([6, 6])
     .onUpdate((e) => {
       if (e.translationY > 0) {
-        translateY.value = e.translationY;
+        dragY.value = e.translationY;
       } else {
-        translateY.value = e.translationY * 0.14;
+        dragY.value = e.translationY * 0.14;
       }
     })
     .onEnd((e) => {
       if (e.translationY > 85 || e.velocityY > 560) {
-        translateY.value = withTiming(480, { duration: 170 }, (finished) => {
-          if (finished) runOnJS(onDismiss)();
-        });
+        runOnJS(triggerRequestClose)();
       } else {
-        translateY.value = withSpring(0, { damping: 20, stiffness: 260 });
+        dragY.value = withSpring(0, { damping: 20, stiffness: 260 });
       }
     });
 
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
-  }));
-
   const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
+    transform: [{ translateY: dragY.value }],
   }));
 
   const googleAnimStyle = useAnimatedStyle(() => ({
@@ -157,24 +134,8 @@ export const AuthBottomSheet: React.FC<AuthBottomSheetProps> = ({
     transform: [{ scale: phoneBtnScale.value }],
   }));
 
-  if (!pendingAction) return null;
-
-  const contextHeadline =
-    pendingAction.type === 'drop'
-      ? `Drop into ${pendingAction.channel.title}`
-      : pendingAction.type === 'create'
-        ? 'Sign in to launch a new Loom'
-        : pendingAction.type === 'profile'
-          ? 'Claim Your Architect Identity'
-          : pendingAction.type === 'follow'
-            ? `Sign in to follow ${pendingAction.creatorHandle}`
-            : pendingAction.type === 'follow_to_drop'
-              ? `Follow ${pendingAction.creatorHandle} to drop`
-              : pendingAction.type === 'tune_in'
-                ? `Sign in to Tune In to ${pendingAction.channel.title}`
-                : 'Spark this Drop';
-
   const completeSignIn = (authMethod: 'google' | 'phone') => {
+    if (!pendingAction) return;
     triggerMediumHaptic();
     const user: LoomUser = {
       ...DEFAULT_SIGNED_IN_USER,
@@ -241,45 +202,70 @@ export const AuthBottomSheet: React.FC<AuthBottomSheetProps> = ({
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={styles.overlayRoot}
-      pointerEvents="box-none"
+    <SmoothTransitionOverlay
+      visible={visible}
+      variant="sheet"
+      alignContent="bottom"
+      zIndex={98}
+      backdropColor="rgba(0, 0, 0, 0.56)"
+      dismissOnBackdropPress={!isLoading}
+      onBackIntercept={handleBackIntercept}
+      onClose={onDismiss}
     >
-      {/* Translucent Dark Scrim keeping active CTA visibly dimmed behind */}
-      <Animated.View style={[styles.backdrop, backdropStyle]}>
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={handleCloseWithAnimation}
-          accessibilityLabel="Dismiss sign in sheet"
-        />
-      </Animated.View>
+      {({ requestClose }) => {
+        requestCloseRef.current = requestClose;
+        if (!pendingAction) return null;
 
-      <GestureDetector gesture={panGesture}>
-        <Animated.View
-          style={[
-            styles.sheet,
-            { paddingBottom: Math.max(insets.bottom, 16) + 12 },
-            sheetStyle,
-          ]}
-        >
-          {/* Centered Drag Handle */}
-          <View style={styles.handleBar} />
+        const contextHeadline =
+          pendingAction.type === 'drop'
+            ? `Drop into ${pendingAction.channel.title}`
+            : pendingAction.type === 'create'
+              ? 'Sign in to launch a new Loom'
+              : pendingAction.type === 'profile'
+                ? 'Claim Your Architect Identity'
+                : pendingAction.type === 'follow'
+                  ? `Sign in to follow ${pendingAction.creatorHandle}`
+                  : pendingAction.type === 'follow_to_drop'
+                    ? `Follow ${pendingAction.creatorHandle} to drop`
+                    : pendingAction.type === 'tune_in'
+                      ? `Sign in to Tune In to ${pendingAction.channel.title}`
+                      : pendingAction.type === 'comment'
+                        ? 'Sign in to join the conversation'
+                        : pendingAction.type === 'spark_comment'
+                          ? 'Spark this comment'
+                          : 'Spark this Drop';
 
-          {/* Header Row with Loom Mark + Explicit Top-Right Close */}
-          <View style={styles.topRow}>
-            <View style={styles.brandChip}>
-              <LoomMark size={20} idPrefix="auth-sheet-mark" />
-              <Text style={styles.brandChipText}>LOOM · 1-TAP JOIN</Text>
-            </View>
+        return (
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            style={styles.kbWrap}
+            pointerEvents="box-none"
+          >
+            <GestureDetector gesture={panGesture}>
+              <Animated.View
+                style={[
+                  styles.sheet,
+                  { paddingBottom: Math.max(insets.bottom, 16) + 12 },
+                  sheetStyle,
+                ]}
+              >
+                {/* Centered Drag Handle */}
+                <View style={styles.handleBar} />
 
-            <Pressable
-              onPress={handleCloseWithAnimation}
-              style={styles.closeBtn}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Close sign in sheet"
-            >
+                {/* Header Row with Loom Mark + Explicit Top-Right Close */}
+                <View style={styles.topRow}>
+                  <View style={styles.brandChip}>
+                    <LoomMark size={20} idPrefix="auth-sheet-mark" />
+                    <Text style={styles.brandChipText}>LOOM · 1-TAP JOIN</Text>
+                  </View>
+
+                  <Pressable
+                    onPress={triggerRequestClose}
+                    style={styles.closeBtn}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close sign in sheet"
+                  >
               <CloseIcon size={18} color={COLORS.zincLight} />
             </Pressable>
           </View>
@@ -493,26 +479,15 @@ export const AuthBottomSheet: React.FC<AuthBottomSheetProps> = ({
         </Animated.View>
       </GestureDetector>
     </KeyboardAvoidingView>
+        );
+      }}
+    </SmoothTransitionOverlay>
   );
-};
+});
 
 const styles = StyleSheet.create({
-  overlayRoot: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    justifyContent: 'flex-end',
-    zIndex: 86,
-  },
-  backdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.56)',
+  kbWrap: {
+    width: '100%',
   },
   sheet: {
     backgroundColor: 'rgba(18, 18, 22, 0.96)',

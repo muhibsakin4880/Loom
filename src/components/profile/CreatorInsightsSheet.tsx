@@ -1,7 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import {
-  BackHandler,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -13,10 +11,10 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
-  withTiming,
 } from 'react-native-reanimated';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import { COLORS, FONTS } from '../../theme/tokens';
+import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
 import { CloseIcon } from '../icons/LoomIcons';
 import { formatCompactCount } from '../../utils/format';
 import { CreatorInsights } from '../../utils/profileMetrics';
@@ -28,127 +26,102 @@ interface CreatorInsightsSheetProps {
   creatorHandle: string | null;
   isOwnProfile: boolean;
   insights: CreatorInsights | null;
+  zIndex?: number;
   onClose: () => void;
 }
 
-export const CreatorInsightsSheet: React.FC<CreatorInsightsSheetProps> = ({
-  visible,
-  insets,
-  creatorHandle,
-  isOwnProfile,
-  insights,
-  onClose,
-}) => {
-  const translateY = useSharedValue(440);
-  const backdropOpacity = useSharedValue(0);
+export const CreatorInsightsSheet: React.FC<CreatorInsightsSheetProps> =
+  React.memo(({
+    visible,
+    insets,
+    creatorHandle,
+    isOwnProfile,
+    insights: propInsights,
+    zIndex = 91,
+    onClose,
+  }) => {
+    const dragY = useSharedValue(0);
+    const requestCloseRef = useRef<() => void>(onClose);
+    const cachedInsightsRef = useRef<CreatorInsights | null>(null);
+    if (propInsights) cachedInsightsRef.current = propInsights;
+    const insights = propInsights ?? cachedInsightsRef.current;
 
-  useEffect(() => {
-    if (visible) {
-      backdropOpacity.value = withTiming(1, { duration: 190 });
-      translateY.value = withSpring(0, {
-        damping: 22,
-        stiffness: 255,
-        mass: 0.82,
+    useEffect(() => {
+      if (visible) {
+        dragY.value = 0;
+      }
+    }, [dragY, visible]);
+
+    const triggerClose = useCallback(() => {
+      triggerLightHaptic();
+      requestCloseRef.current();
+    }, []);
+
+    const panGesture = Gesture.Pan()
+      .activeOffsetY([6, 6])
+      .onUpdate((e) => {
+        dragY.value =
+          e.translationY > 0 ? e.translationY : e.translationY * 0.14;
+      })
+      .onEnd((e) => {
+        if (e.translationY > 75 || e.velocityY > 520) {
+          runOnJS(triggerClose)();
+        } else {
+          dragY.value = withSpring(0, { damping: 20, stiffness: 260 });
+        }
       });
-    } else {
-      backdropOpacity.value = withTiming(0, { duration: 150 });
-      translateY.value = withTiming(440, { duration: 170 });
-    }
-  }, [backdropOpacity, translateY, visible]);
 
-  useEffect(() => {
-    if (!visible) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [onClose, visible]);
+    const sheetStyle = useAnimatedStyle(() => ({
+      transform: [{ translateY: dragY.value }],
+    }));
 
-  useEffect(() => {
-    if (!visible || Platform.OS !== 'web') return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose, visible]);
+    return (
+      <SmoothTransitionOverlay
+        visible={visible && propInsights !== null}
+        variant="sheet"
+        alignContent="bottom"
+        zIndex={zIndex}
+        onClose={onClose}
+      >
+        {({ requestClose }) => {
+          requestCloseRef.current = requestClose;
+          if (!insights) return null;
 
-  const panGesture = Gesture.Pan()
-    .activeOffsetY([6, 6])
-    .onUpdate((e) => {
-      translateY.value =
-        e.translationY > 0 ? e.translationY : e.translationY * 0.14;
-    })
-    .onEnd((e) => {
-      if (e.translationY > 75 || e.velocityY > 520) {
-        translateY.value = withTiming(440, { duration: 170 }, (finished) => {
-          if (finished) runOnJS(onClose)();
-        });
-      } else {
-        translateY.value = withSpring(0, { damping: 20, stiffness: 260 });
-      }
-    });
+          const titleText =
+            isOwnProfile || !creatorHandle
+              ? 'Creator Insights'
+              : `${creatorHandle} · Insights`;
+          const loomsNoun = insights.loomsCount === 1 ? 'Loom' : 'Looms';
+          const dropsNoun = insights.dropsCount === 1 ? 'Drop' : 'Drops';
 
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
-  }));
+          return (
+            <GestureDetector gesture={panGesture}>
+              <Animated.View
+                style={[
+                  styles.sheet,
+                  { paddingBottom: Math.max(insets.bottom, 16) + 12 },
+                  sheetStyle,
+                ]}
+              >
+                <View style={styles.handleBar} />
 
-  const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-  }));
-
-  if (!visible || !insights) return null;
-
-  const titleText =
-    isOwnProfile || !creatorHandle
-      ? 'Creator Insights'
-      : `${creatorHandle} · Insights`;
-  const loomsNoun = insights.loomsCount === 1 ? 'Loom' : 'Looms';
-  const dropsNoun = insights.dropsCount === 1 ? 'Drop' : 'Drops';
-
-  return (
-    <View style={styles.overlayRoot} pointerEvents="box-none">
-      <Animated.View style={[styles.backdrop, backdropStyle]}>
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={onClose}
-          accessibilityLabel="Close creator insights"
-        />
-      </Animated.View>
-
-      <GestureDetector gesture={panGesture}>
-        <Animated.View
-          style={[
-            styles.sheet,
-            { paddingBottom: Math.max(insets.bottom, 16) + 12 },
-            sheetStyle,
-          ]}
-        >
-          <View style={styles.handleBar} />
-
-          {/* Header */}
-          <View style={styles.headerRow}>
-            <View style={styles.headerTextCol}>
-              <Text style={styles.title} numberOfLines={1}>
-                {titleText}
-              </Text>
-              <Text style={styles.subtitle}>
-                Live impact across all Looms and Drops
-              </Text>
-            </View>
-            <Pressable
-              onPress={() => {
-                triggerLightHaptic();
-                onClose();
-              }}
-              style={styles.closeBtn}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Close creator insights"
-            >
+                {/* Header */}
+                <View style={styles.headerRow}>
+                  <View style={styles.headerTextCol}>
+                    <Text style={styles.title} numberOfLines={1}>
+                      {titleText}
+                    </Text>
+                    <Text style={styles.subtitle}>
+                      Live impact across all Looms and Drops
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={triggerClose}
+                    style={styles.closeBtn}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close creator insights"
+                  >
               <CloseIcon size={18} color={COLORS.zincLight} />
             </Pressable>
           </View>
@@ -204,28 +177,13 @@ export const CreatorInsightsSheet: React.FC<CreatorInsightsSheetProps> = ({
           </View>
         </Animated.View>
       </GestureDetector>
-    </View>
-  );
-};
+          );
+        }}
+      </SmoothTransitionOverlay>
+    );
+  });
 
 const styles = StyleSheet.create({
-  overlayRoot: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    justifyContent: 'flex-end',
-    zIndex: 91,
-  },
-  backdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.62)',
-  },
   sheet: {
     backgroundColor: 'rgba(18, 18, 22, 0.96)',
     borderTopLeftRadius: 24,

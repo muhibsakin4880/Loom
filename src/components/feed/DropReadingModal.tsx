@@ -1,8 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  BackHandler,
   Image,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,27 +9,35 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
   withSpring,
-  withTiming,
 } from 'react-native-reanimated';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import { CtaChannel, DropItem } from '../../types/loom';
 import { COLORS, FONTS } from '../../theme/tokens';
 import { GlassSurface } from '../common/GlassSurface';
-import { InteractiveVideoPlayer } from '../common/InteractiveVideoPlayer';
+import {
+  InteractiveVideoPlayer,
+  VideoPlaybackSnapshot,
+  VideoSyncSignal,
+} from '../common/InteractiveVideoPlayer';
+import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
 import {
   CameraIcon,
   CloseIcon,
   PlayBadgeIcon,
   ShareIcon,
   SparkIcon,
+  ThreadIcon,
 } from '../icons/LoomIcons';
 import { resolveDropContent } from '../../utils/dropContent';
-import { formatDurationMMSS, formatSparkCount } from '../../utils/format';
+import {
+  formatCompactCount,
+  formatDurationMMSS,
+  formatSparkCount,
+} from '../../utils/format';
 import { triggerLightHaptic } from '../../utils/haptics';
 
 interface DropReadingModalProps {
@@ -46,10 +52,17 @@ interface DropReadingModalProps {
   onShareDrop: (channel: CtaChannel, drop: DropItem) => void;
   onOpenCreatorProfile: (handle: string) => void;
   onOpenMediaPreview: (drop: DropItem) => void;
+  onOpenComments?: (channel: CtaChannel, drop: DropItem) => void;
+  onOpenFullscreenVideo?: (
+    channel: CtaChannel,
+    drop: DropItem,
+    snapshot: VideoPlaybackSnapshot,
+  ) => void;
+  videoSyncSignal?: VideoSyncSignal | null;
 }
 
-export const DropReadingModal: React.FC<DropReadingModalProps> = ({
-  entry,
+export const DropReadingModal: React.FC<DropReadingModalProps> = React.memo(({
+  entry: propEntry,
   insets,
   sparkedMap,
   isHigherModalOpen,
@@ -60,104 +73,76 @@ export const DropReadingModal: React.FC<DropReadingModalProps> = ({
   onShareDrop,
   onOpenCreatorProfile,
   onOpenMediaPreview,
+  onOpenComments,
+  onOpenFullscreenVideo,
+  videoSyncSignal = null,
 }) => {
-  const { width, height } = useWindowDimensions();
+  const { width } = useWindowDimensions();
   const [imageFailed, setImageFailed] = useState(false);
 
-  const translateY = useSharedValue(height);
-  const backdropOpacity = useSharedValue(0);
+  const cachedEntryRef = useRef<{ channel: CtaChannel; drop: DropItem } | null>(
+    null,
+  );
+  if (propEntry) cachedEntryRef.current = propEntry;
+  const entry = propEntry ?? cachedEntryRef.current;
+
   const sparkScale = useSharedValue(1);
-  const heightSV = useSharedValue(height);
-
-  const visible = entry !== null;
+  const visible = propEntry !== null;
 
   useEffect(() => {
-    heightSV.value = height;
-    if (!visible) {
-      translateY.value = height;
-    }
-  }, [height, heightSV, translateY, visible]);
-
-  useEffect(() => {
-    setImageFailed(false);
     if (visible) {
-      backdropOpacity.value = withTiming(1, { duration: 190 });
-      translateY.value = withSpring(0, {
-        damping: 26,
-        stiffness: 270,
-        mass: 0.84,
-        overshootClamping: true,
-      });
-    } else {
-      backdropOpacity.value = withTiming(0, { duration: 150 });
-      translateY.value = withTiming(heightSV.value, {
-        duration: 180,
-        easing: Easing.in(Easing.quad),
-      });
+      setImageFailed(false);
     }
-  }, [backdropOpacity, entry?.drop.id, heightSV, translateY, visible]);
-
-  useEffect(() => {
-    if (!visible || isHigherModalOpen) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [isHigherModalOpen, onClose, visible]);
-
-  useEffect(() => {
-    if (!visible || isHigherModalOpen || Platform.OS !== 'web') return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isHigherModalOpen, onClose, visible]);
-
-  const rootAnimStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
-    transform: [{ translateY: translateY.value }],
-  }));
+  }, [propEntry?.drop.id, visible]);
 
   const sparkAnimStyle = useAnimatedStyle(() => ({
     transform: [{ scale: sparkScale.value }],
   }));
 
-  if (!entry) return null;
-
-  const { channel, drop } = entry;
-  const resolved = resolveDropContent(drop);
-  const displayCopy = resolved.bodyText ?? resolved.caption ?? '';
-  const isSparked = Boolean(sparkedMap[drop.id]);
-  const liveSparks = drop.sparks + (isSparked ? 1 : 0);
   const mediaHeight = Math.round(Math.min(260, Math.max(185, (width - 44) * 0.66)));
-  const durationLabel = formatDurationMMSS(resolved.durationSec);
 
   return (
-    <Animated.View
-      style={[styles.root, rootAnimStyle]}
-      accessibilityLabel={`Reading view for ${channel.title}`}
+    <SmoothTransitionOverlay
+      visible={visible}
+      variant="sheet"
+      alignContent="stretch"
+      zIndex={84}
+      isHigherModalOpen={isHigherModalOpen}
+      dismissOnBackdropPress={false}
+      onClose={onClose}
     >
-      {/* Sticky Minimal Top Bar */}
-      <View
-        style={[
-          styles.topBar,
-          { paddingTop: Math.max(insets.top, 10) + 6 },
-        ]}
-      >
-        <Pressable
-          onPress={() => {
-            triggerLightHaptic();
-            onClose();
-          }}
-          style={styles.circleBtn}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="Close reading view"
-        >
+      {({ requestClose, isClosing }) => {
+        if (!entry) return null;
+        const { channel, drop } = entry;
+        const resolved = resolveDropContent(drop);
+        const displayCopy = resolved.bodyText ?? resolved.caption ?? '';
+        const isSparked = Boolean(sparkedMap[drop.id]);
+        const liveSparks = drop.sparks + (isSparked ? 1 : 0);
+        const commentCount = drop.comments?.length ?? 0;
+        const durationLabel = formatDurationMMSS(resolved.durationSec);
+
+        return (
+          <View
+            style={styles.root}
+            accessibilityLabel={`Reading view for ${channel.title}`}
+          >
+            {/* Sticky Minimal Top Bar */}
+            <View
+              style={[
+                styles.topBar,
+                { paddingTop: Math.max(insets.top, 10) + 6 },
+              ]}
+            >
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  requestClose();
+                }}
+                style={styles.circleBtn}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Close reading view"
+              >
           <GlassSurface
             borderRadius={22}
             pointerEvents="none"
@@ -209,16 +194,22 @@ export const DropReadingModal: React.FC<DropReadingModalProps> = ({
           (resolved.mediaType === 'video' ? (
             <View style={{ marginTop: 18 }}>
               <InteractiveVideoPlayer
+                dropId={drop.id}
                 uri={resolved.mediaUrl}
                 backdropGradient={drop.backdropGradient}
                 durationSec={resolved.durationSec}
                 aspectRatio={resolved.aspectRatio}
                 maxWidth={Math.max(220, width - 44)}
                 maxHeight={268}
-                isActive={visible && !isHigherModalOpen}
+                isActive={visible && !isHigherModalOpen && !isClosing}
                 isMuted={isMuted}
                 onToggleMute={onToggleMute}
-                variant="compact"
+                onOpenFullscreen={
+                  onOpenFullscreenVideo
+                    ? (snap) => onOpenFullscreenVideo(channel, drop, snap)
+                    : undefined
+                }
+                syncSignal={videoSyncSignal}
               />
             </View>
           ) : (
@@ -306,54 +297,78 @@ export const DropReadingModal: React.FC<DropReadingModalProps> = ({
           </View>
         </Pressable>
 
-        <Pressable
-          onPress={() => {
-            triggerLightHaptic();
-            sparkScale.value = withSequence(
-              withSpring(1.22, { damping: 12, stiffness: 360 }),
-              withSpring(1, { damping: 14, stiffness: 260 }),
-            );
-            onRequestSpark(channel, drop.id);
-          }}
-          style={({ pressed }) => [
-            styles.sparkBtn,
-            isSparked && styles.sparkBtnActive,
-            pressed && styles.pressedSoft,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={`Spark drop, ${liveSparks} sparks`}
-          accessibilityState={{ selected: isSparked }}
-        >
-          <Animated.View style={sparkAnimStyle}>
-            <SparkIcon
-              size={16}
-              color={isSparked ? COLORS.coral : COLORS.white}
-              filled={isSparked}
-            />
-          </Animated.View>
-          <Text
-            style={[
-              styles.sparkCountText,
-              isSparked && styles.sparkCountTextActive,
+        <View style={styles.bottomActionsRow}>
+          {onOpenComments && (
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                onOpenComments(channel, drop);
+              }}
+              style={({ pressed }) => [
+                styles.threadBtn,
+                pressed && styles.pressedSoft,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`Open comments, ${commentCount} ${commentCount === 1 ? 'comment' : 'comments'}`}
+            >
+              <View style={styles.threadIconWrap} pointerEvents="none">
+                <ThreadIcon size={15} color={COLORS.white} />
+              </View>
+              <Text style={styles.sparkCountText}>
+                {commentCount >= 1000 ? formatCompactCount(commentCount) : String(commentCount)}
+              </Text>
+            </Pressable>
+          )}
+
+          <Pressable
+            onPress={() => {
+              triggerLightHaptic();
+              sparkScale.value = withSequence(
+                withSpring(1.22, { damping: 12, stiffness: 360 }),
+                withSpring(1, { damping: 14, stiffness: 260 }),
+              );
+              onRequestSpark(channel, drop.id);
+            }}
+            style={({ pressed }) => [
+              styles.sparkBtn,
+              isSparked && styles.sparkBtnActive,
+              pressed && styles.pressedSoft,
             ]}
+            accessibilityRole="button"
+            accessibilityLabel={`Spark drop, ${liveSparks} sparks`}
+            accessibilityState={{ selected: isSparked }}
           >
-            {formatSparkCount(liveSparks)}
-          </Text>
-        </Pressable>
+            <Animated.View style={sparkAnimStyle}>
+              <SparkIcon
+                size={16}
+                color={isSparked ? COLORS.coral : COLORS.white}
+                filled={isSparked}
+              />
+            </Animated.View>
+            <Text
+              style={[
+                styles.sparkCountText,
+                isSparked && styles.sparkCountTextActive,
+              ]}
+            >
+              {formatSparkCount(liveSparks)}
+            </Text>
+          </Pressable>
+        </View>
       </View>
-    </Animated.View>
+          </View>
+        );
+      }}
+    </SmoothTransitionOverlay>
   );
-};
+});
 
 const styles = StyleSheet.create({
   root: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    flex: 1,
+    width: '100%',
+    height: '100%',
     backgroundColor: COLORS.obsidian,
-    zIndex: 84,
   },
   topBar: {
     flexDirection: 'row',
@@ -519,6 +534,36 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.zincMuted,
     marginTop: 1,
+  },
+  bottomActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  threadBtn: {
+    minHeight: 40,
+    paddingHorizontal: 13,
+    borderRadius: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  threadIconWrap: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  commentDot: {
+    position: 'absolute',
+    top: -1,
+    right: -2,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: COLORS.coral,
   },
   sparkBtn: {
     minHeight: 40,

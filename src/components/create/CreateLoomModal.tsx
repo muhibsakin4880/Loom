@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BackHandler,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -10,14 +9,7 @@ import {
   Text,
   TextInput,
   View,
-  useWindowDimensions,
 } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import {
   CtaCategory,
@@ -38,10 +30,12 @@ import {
 import { COLORS, FONTS } from '../../theme/tokens';
 import { DropAccessSheet } from '../common/DropAccessSheet';
 import { GlassSurface } from '../common/GlassSurface';
+import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
 import { UnifiedDropComposer } from '../drop/UnifiedDropComposer';
 import {
   ChevronRightIcon,
   CloseIcon,
+  FlashIcon,
   GlobeIcon,
   LockIcon,
   SparkIcon,
@@ -60,9 +54,38 @@ interface CreateLoomModalProps {
   onLaunchLoom: (newChannel: CtaChannel) => void;
 }
 
-export const CreateLoomModal: React.FC<CreateLoomModalProps> = ({
+/** `0` = Always Open (evergreen); otherwise the Flash window length in hours. */
+type LoomWindowHours = 0 | 2 | 6 | 24;
+const DEFAULT_LOOM_WINDOW: LoomWindowHours = 0;
+const LOOM_WINDOW_OPTIONS: ReadonlyArray<{
+  hours: LoomWindowHours;
+  label: string;
+}> = [
+  { hours: 0, label: 'Always Open' },
+  { hours: 2, label: 'Flash · 2h' },
+  { hours: 6, label: 'Flash · 6h' },
+  { hours: 24, label: 'Flash · 24h' },
+];
+
+type DropLimitChoice = 'unlimited' | '10' | '25' | '50' | '100' | 'custom';
+const DEFAULT_DROP_LIMIT: DropLimitChoice = 'unlimited';
+const DROP_LIMIT_MIN = 2;
+const DROP_LIMIT_MAX = 500;
+const DROP_LIMIT_OPTIONS: ReadonlyArray<{
+  value: DropLimitChoice;
+  label: string;
+}> = [
+  { value: 'unlimited', label: 'Unlimited' },
+  { value: '10', label: '10' },
+  { value: '25', label: '25' },
+  { value: '50', label: '50' },
+  { value: '100', label: '100' },
+  { value: 'custom', label: 'Custom' },
+];
+
+export const CreateLoomModal: React.FC<CreateLoomModalProps> = React.memo(({
   visible,
-  user,
+  user: propUser,
   existingChannels,
   initialTitle,
   insets,
@@ -70,14 +93,19 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = ({
   onJoinExistingCta,
   onLaunchLoom,
 }) => {
-  const { height } = useWindowDimensions();
-
   const [wizardStep, setWizardStep] = useState<1 | 2>(1);
   const [titleInput, setTitleInput] = useState('');
   const [instructionInput, setInstructionInput] = useState('');
   const [selectedCategory, setSelectedCategory] =
     useState<CtaCategory>('Lifestyle');
   const [dropAccess, setDropAccess] = useState<DropAccessMode>('everyone');
+  const [selectedWindow, setSelectedWindow] = useState<LoomWindowHours>(
+    DEFAULT_LOOM_WINDOW,
+  );
+  const [selectedDropLimit, setSelectedDropLimit] = useState<DropLimitChoice>(
+    DEFAULT_DROP_LIMIT,
+  );
+  const [customDropLimit, setCustomDropLimit] = useState('');
   const [allowedDroppers, setAllowedDroppers] = useState<string[]>([]);
   const [isAccessSheetOpen, setIsAccessSheetOpen] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
@@ -89,17 +117,9 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = ({
 
   const titleInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const launchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const modalTranslateY = useSharedValue(height);
-  const modalOpacity = useSharedValue(0);
-  const heightSV = useSharedValue(height);
-
-  useEffect(() => {
-    heightSV.value = height;
-    if (!visible) {
-      modalTranslateY.value = height;
-    }
-  }, [height, heightSV, modalTranslateY, visible]);
+  const cachedUserRef = useRef<LoomUser | null>(null);
+  if (propUser) cachedUserRef.current = propUser;
+  const user = propUser ?? cachedUserRef.current;
 
   // Reset wizard cleanly when opened freshly (pre-filling initialTitle if launched from empty search)
   useEffect(() => {
@@ -110,23 +130,15 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = ({
       setInstructionInput('');
       setSelectedCategory('Lifestyle');
       setDropAccess('everyone');
+      setSelectedWindow(DEFAULT_LOOM_WINDOW);
+      setSelectedDropLimit(DEFAULT_DROP_LIMIT);
+      setCustomDropLimit('');
       setAllowedDroppers([]);
       setIsAccessSheetOpen(false);
       setShowDiscardConfirm(false);
       setIsLaunching(false);
-
-      modalOpacity.value = withTiming(1, { duration: 190 });
-      modalTranslateY.value = withSpring(0, {
-        damping: 24,
-        stiffness: 260,
-        mass: 0.84,
-        overshootClamping: true,
-      });
-    } else {
-      modalOpacity.value = withTiming(0, { duration: 160 });
-      modalTranslateY.value = heightSV.value;
     }
-  }, [heightSV, initialTitle, modalOpacity, modalTranslateY, visible]);
+  }, [initialTitle, visible]);
 
   useEffect(() => {
     return () => {
@@ -139,36 +151,19 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = ({
     instructionInput.trim().length > 0 ||
     dropAccess !== 'everyone';
 
-  const requestCloseStep1 = () => {
-    if (isLaunching) return;
+  const handleBackIntercept = useCallback(() => {
+    if (isLaunching) return true;
+    if (showDiscardConfirm) {
+      setShowDiscardConfirm(false);
+      return true;
+    }
     if (hasDraftContent) {
       Keyboard.dismiss();
       setShowDiscardConfirm(true);
-    } else {
-      onClose();
-    }
-  };
-
-  useEffect(() => {
-    if (!visible || wizardStep !== 1) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (isLaunching) return true;
-      if (isAccessSheetOpen) return false;
-      if (showDiscardConfirm) {
-        setShowDiscardConfirm(false);
-        return true;
-      }
-      requestCloseStep1();
       return true;
-    });
-    return () => sub.remove();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAccessSheetOpen, isLaunching, showDiscardConfirm, visible, wizardStep, hasDraftContent]);
-
-  const modalAnimStyle = useAnimatedStyle(() => ({
-    opacity: modalOpacity.value,
-    transform: [{ translateY: modalTranslateY.value }],
-  }));
+    }
+    return false;
+  }, [hasDraftContent, isLaunching, showDiscardConfirm]);
 
   const similarCtas = useMemo(
     () =>
@@ -181,12 +176,38 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = ({
     [existingChannels, titleInput, user?.handle],
   );
 
-  if (!visible || !user) return null;
-
   const normalizedTitle = titleInput.trim().toUpperCase();
   const heroPreviewLabel = normalizedTitle || 'YOUR CTA TITLE';
+
+  // Drop Cap resolution — Custom input strips every non-digit on both web/native.
+  const resolvedDropLimit = useMemo((): number | null => {
+    if (selectedDropLimit === 'unlimited') return null;
+    if (selectedDropLimit === 'custom') {
+      const digits = customDropLimit.replace(/[^0-9]/g, '');
+      if (digits.length === 0) return null;
+      const parsed = Number.parseInt(digits, 10);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+    return Number(selectedDropLimit);
+  }, [selectedDropLimit, customDropLimit]);
+  const isCustomLimitInvalid =
+    selectedDropLimit === 'custom' &&
+    (resolvedDropLimit === null ||
+      resolvedDropLimit < DROP_LIMIT_MIN ||
+      resolvedDropLimit > DROP_LIMIT_MAX);
+
+  const limitSummary = useMemo(() => {
+    if (selectedWindow === 0 && resolvedDropLimit == null) return null;
+    if (selectedWindow === 0) {
+      return `Closes after ${resolvedDropLimit} drops`;
+    }
+    if (resolvedDropLimit == null) return `Closes in ${selectedWindow}h`;
+    return `Closes in ${selectedWindow}h or at ${resolvedDropLimit} drops — whichever comes first`;
+  }, [selectedWindow, resolvedDropLimit]);
+
   const isStep1Valid =
     normalizedTitle.length >= 4 &&
+    !isCustomLimitInvalid &&
     (dropAccess !== 'selected' || allowedDroppers.length >= 1);
 
   const handleStarterChipPress = (fillText: string) => {
@@ -211,7 +232,7 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = ({
   };
 
   const handleLaunchLoom = (seedDrop: DropItem) => {
-    if (isLaunching) return;
+    if (isLaunching || !user) return;
     triggerMediumHaptic();
     setIsLaunching(true);
 
@@ -228,6 +249,15 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = ({
       instruction: trimmedInstruction.length > 0 ? trimmedInstruction : undefined,
       category: selectedCategory,
       architectHandle: user.handle,
+      isFlash: selectedWindow !== 0,
+      expiresAt:
+        selectedWindow === 0
+          ? null
+          : Date.now() + selectedWindow * 60 * 60 * 1000,
+      pulseStatus: 'hot',
+      lastContributionAt: Date.now(),
+      // Seed Drop counts as 1/maxDrops — maxDrops - 1 spots remain open at launch.
+      maxDrops: isCustomLimitInvalid ? null : resolvedDropLimit,
       dropAccess,
       allowedDroppers: dropAccess === 'selected' ? allowedDroppers : [],
       formatRule: 'Mixed',
@@ -259,25 +289,49 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = ({
   const topChromeHeight = Math.max(insets.top, 10) + 54;
 
   return (
-    <Animated.View style={[styles.modalRoot, modalAnimStyle]}>
-      {/* Step 2 of 2: Mandatory First Seed Drop via UnifiedDropComposer */}
-      {wizardStep === 2 ? (
-        <View style={styles.step2Container}>
-          <UnifiedDropComposer
-            mode="seed"
-            stepBadge="Step 2 of 2 · Seed Drop"
-            ctaTitle={normalizedTitle || 'YOUR CTA TITLE'}
-            user={user}
-            insets={insets}
-            submitLabel="Launch Loom"
-            isSubmitting={isLaunching}
-            resetKey={`create-seed-${sessionCounter}`}
-            onBack={() => setWizardStep(1)}
-            onPublish={handleLaunchLoom}
-            onClose={requestCloseStep1}
-          />
-        </View>
-      ) : (
+    <SmoothTransitionOverlay
+      visible={visible && propUser !== null}
+      variant="sheet"
+      alignContent="stretch"
+      zIndex={92}
+      dismissOnBackdropPress={false}
+      isHigherModalOpen={isAccessSheetOpen || wizardStep === 2}
+      onBackIntercept={handleBackIntercept}
+      onClose={onClose}
+    >
+      {({ requestClose }) => {
+        if (!user) return null;
+
+        const handleAttemptClose = () => {
+          if (isLaunching) return;
+          if (hasDraftContent) {
+            Keyboard.dismiss();
+            setShowDiscardConfirm(true);
+          } else {
+            requestClose();
+          }
+        };
+
+        return (
+          <View style={styles.modalRoot}>
+            {/* Step 2 of 2: Mandatory First Seed Drop via UnifiedDropComposer */}
+            {wizardStep === 2 ? (
+              <View style={styles.step2Container}>
+                <UnifiedDropComposer
+                  mode="seed"
+                  stepBadge="Step 2 of 2 · Seed Drop"
+                  ctaTitle={normalizedTitle || 'YOUR CTA TITLE'}
+                  user={user}
+                  insets={insets}
+                  submitLabel="Launch Loom"
+                  isSubmitting={isLaunching}
+                  resetKey={`create-seed-${sessionCounter}`}
+                  onBack={() => setWizardStep(1)}
+                  onPublish={handleLaunchLoom}
+                  onClose={handleAttemptClose}
+                />
+              </View>
+            ) : (
         /* Step 1 of 2: Design the CTA Prompt */
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -327,6 +381,144 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = ({
                   : ''}
               </Text>
             </GlassSurface>
+
+            {/* B2. Window selector — Always Open vs. hard Flash countdown */}
+            <View style={styles.sectionBlock}>
+              <View style={styles.sectionLabelRow}>
+                <Text style={styles.sectionLabel}>Window</Text>
+                <Text style={styles.counterText}>
+                  {selectedWindow === 0 ? 'Evergreen' : `${selectedWindow}h window`}
+                </Text>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={styles.windowChipsRow}
+              >
+                {LOOM_WINDOW_OPTIONS.map((option) => {
+                  const active = selectedWindow === option.hours;
+                  return (
+                    <Pressable
+                      key={option.hours}
+                      onPress={() => {
+                        triggerLightHaptic();
+                        setSelectedWindow(option.hours);
+                      }}
+                      style={({ pressed }) => [
+                        styles.windowChip,
+                        active && styles.windowChipActive,
+                        pressed && styles.pressedSoft,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={`Window: ${option.label}`}
+                    >
+                      {option.hours !== 0 && (
+                        <FlashIcon
+                          size={12}
+                          color={active ? COLORS.white : COLORS.coralGlow}
+                        />
+                      )}
+                      <Text
+                        style={[
+                          styles.windowChipText,
+                          active && styles.windowChipTextActive,
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+
+            {/* B3. Drop Limit selector — limited slots alongside the Window */}
+            <View style={styles.sectionBlock}>
+              <View style={styles.sectionLabelRow}>
+                <Text style={styles.sectionLabel}>Drop Limit</Text>
+                <Text style={styles.counterText}>
+                  {selectedDropLimit === 'unlimited'
+                    ? 'Unlimited'
+                    : resolvedDropLimit != null
+                      ? `${resolvedDropLimit} drops`
+                      : 'Custom'}
+                </Text>
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={styles.windowChipsRow}
+              >
+                {DROP_LIMIT_OPTIONS.map((option) => {
+                  const active = selectedDropLimit === option.value;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      onPress={() => {
+                        triggerLightHaptic();
+                        setSelectedDropLimit(option.value);
+                      }}
+                      style={({ pressed }) => [
+                        styles.windowChip,
+                        active && styles.windowChipActive,
+                        pressed && styles.pressedSoft,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={`Drop limit: ${option.label}`}
+                    >
+                      <Text
+                        style={[
+                          styles.windowChipText,
+                          active && styles.windowChipTextActive,
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              {selectedDropLimit === 'custom' && (
+                <View style={styles.customLimitWrap}>
+                  <View
+                    style={[
+                      styles.customLimitShell,
+                      isCustomLimitInvalid && styles.customLimitShellError,
+                    ]}
+                  >
+                    <TextInput
+                      value={customDropLimit}
+                      onChangeText={(txt) =>
+                        setCustomDropLimit(txt.replace(/[^0-9]/g, ''))
+                      }
+                      keyboardType="number-pad"
+                      placeholder="Enter max drops (2–500)"
+                      placeholderTextColor={COLORS.zincDim}
+                      style={[
+                        styles.customLimitInput,
+                        Platform.OS === 'web' &&
+                          ({ outlineStyle: 'none' } as unknown as object),
+                      ]}
+                      returnKeyType="done"
+                    />
+                  </View>
+                  <Text style={styles.customLimitHelper}>
+                    Includes your Seed Drop · Closes automatically when reached.
+                  </Text>
+                  {isCustomLimitInvalid && (
+                    <Text style={styles.customLimitError}>
+                      Enter a number between 2 and 500
+                    </Text>
+                  )}
+                </View>
+              )}
+            </View>
 
             {/* B. Action Title Input & Quick-Starter Verb Chips */}
             <View style={styles.sectionBlock}>
@@ -564,6 +756,11 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = ({
               { paddingBottom: Math.max(insets.bottom, 12) + 4 },
             ]}
           >
+            {limitSummary && (
+              <Text style={styles.limitSummary} numberOfLines={1}>
+                {limitSummary}
+              </Text>
+            )}
             <Pressable
               onPress={handleGoToStep2}
               disabled={!isStep1Valid}
@@ -595,7 +792,7 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = ({
             onPress={() => {
               if (isLaunching) return;
               triggerLightHaptic();
-              requestCloseStep1();
+              handleAttemptClose();
             }}
             style={styles.headerLeftBtn}
             accessibilityRole="button"
@@ -666,7 +863,7 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = ({
               <Pressable
                 onPress={() => {
                   setShowDiscardConfirm(false);
-                  onClose();
+                  requestClose();
                 }}
                 style={({ pressed }) => [
                   styles.discardBtn,
@@ -680,19 +877,19 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = ({
           </GlassSurface>
         </View>
       )}
-    </Animated.View>
+          </View>
+        );
+      }}
+    </SmoothTransitionOverlay>
   );
-};
+});
 
 const styles = StyleSheet.create({
   modalRoot: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    flex: 1,
+    width: '100%',
+    height: '100%',
     backgroundColor: COLORS.obsidian,
-    zIndex: 92,
   },
   headerChrome: {
     position: 'absolute',
@@ -889,6 +1086,76 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
     color: COLORS.white,
     paddingVertical: 12,
+  },
+  windowChipsRow: {
+    gap: 8,
+    paddingTop: 2,
+    paddingRight: 4,
+  },
+  windowChip: {
+    minHeight: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 13,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder,
+  },
+  windowChipActive: {
+    backgroundColor: 'rgba(255, 79, 43, 0.14)',
+    borderColor: COLORS.coralBorder,
+  },
+  windowChipText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 11.5,
+    letterSpacing: 0.2,
+    color: COLORS.zincLight,
+  },
+  windowChipTextActive: {
+    color: COLORS.white,
+  },
+  customLimitWrap: {
+    marginTop: 10,
+  },
+  customLimitShell: {
+    minHeight: 42,
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    justifyContent: 'center',
+    backgroundColor: COLORS.glassUrgency,
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder,
+  },
+  customLimitShellError: {
+    borderColor: COLORS.coralCriticalBorder,
+  },
+  customLimitInput: {
+    fontFamily: FONTS.medium,
+    fontSize: 13,
+    color: COLORS.white,
+    fontVariant: ['tabular-nums'],
+  },
+  customLimitHelper: {
+    marginTop: 6,
+    fontFamily: FONTS.regular,
+    fontSize: 10.5,
+    lineHeight: 15,
+    color: COLORS.zincDim,
+  },
+  customLimitError: {
+    marginTop: 5,
+    fontFamily: FONTS.medium,
+    fontSize: 11,
+    color: COLORS.coral,
+  },
+  limitSummary: {
+    marginBottom: 9,
+    textAlign: 'center',
+    fontFamily: FONTS.medium,
+    fontSize: 11.5,
+    color: COLORS.zincMuted,
   },
   starterChipsRow: {
     gap: 8,

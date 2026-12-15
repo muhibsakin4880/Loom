@@ -38,9 +38,14 @@ import { HeroCtaDock } from '../components/feed/HeroCtaDock';
 import { HorizontalPeekCue } from '../components/feed/HorizontalPeekCue';
 import { ToastPayload } from '../components/feed/ToastBanner';
 import { GlassSurface } from '../components/common/GlassSurface';
+import {
+  VideoPlaybackSnapshot,
+  VideoSyncSignal,
+} from '../components/common/InteractiveVideoPlayer';
 import { SignalWaveIcon } from '../components/icons/LoomIcons';
-import { formatCompactCount } from '../utils/format';
+import { resolveDropContent } from '../utils/dropContent';
 import { triggerLightHaptic, triggerSelectionHaptic } from '../utils/haptics';
+import { getLoomLimitState } from '../utils/urgency';
 
 export interface ChannelFocusSignal {
   channelId: string;
@@ -61,7 +66,12 @@ interface HomeFeedScreenProps {
   followedCreators: string[];
   tunedInLoomIds: string[];
   currentUserHandle: string | null;
+  closedLoomIds?: string[];
+  onCountdownExpire?: () => void;
   isOverlayOpen: boolean;
+  isMuted?: boolean;
+  onToggleMute?: () => void;
+  videoSyncSignal?: VideoSyncSignal | null;
   channelFocusSignal: ChannelFocusSignal | null;
   onRequestSpark: (channel: CtaChannel, dropId: string) => void;
   onRequestDrop: (channel: CtaChannel) => void;
@@ -70,6 +80,13 @@ interface HomeFeedScreenProps {
   onOpenCreatorProfile: (creatorHandle: string) => void;
   onOpenReadingView: (channel: CtaChannel, drop: DropItem) => void;
   onOpenMediaPreview: (drop: DropItem) => void;
+  onOpenComments: (channel: CtaChannel, drop: DropItem) => void;
+  onOpenOwnVideoMenu?: (channel: CtaChannel, drop: DropItem) => void;
+  onOpenFullscreenVideo?: (
+    channel: CtaChannel,
+    drop: DropItem,
+    snapshot: VideoPlaybackSnapshot,
+  ) => void;
   onShowToast: (toast: ToastPayload) => void;
 }
 
@@ -87,12 +104,23 @@ interface VerticalCtaRowProps {
   splashReplayKey: number;
   peekOffset: { value: number };
   followedCreators: string[];
+  sparkedMap: Record<string, boolean>;
   currentUserHandle: string | null;
+  videoSyncSignal: VideoSyncSignal | null;
   onToggleMute: () => void;
+  onToggleSparkItem: (channel: CtaChannel, dropId: string) => void;
+  onShareCta: () => void;
+  onOpenOwnVideoMenu?: (channel: CtaChannel, drop: DropItem) => void;
+  onOpenFullscreenVideo?: (
+    channel: CtaChannel,
+    drop: DropItem,
+    snapshot: VideoPlaybackSnapshot,
+  ) => void;
   onOpenCreatorProfile: (creatorHandle: string) => void;
   onQuickFollowCreator: (creatorHandle: string) => void;
   onOpenReadingView: (channel: CtaChannel, drop: DropItem) => void;
   onOpenMediaPreview: (drop: DropItem) => void;
+  onOpenComments: (channel: CtaChannel, drop: DropItem) => void;
   onRegisterHorizontalRef: (
     channelId: string,
     ref: FlatList<DropItem> | null,
@@ -136,7 +164,7 @@ function isInteractiveFeedControl(
   let node = target as HTMLElement | null;
   while (node && node !== boundary) {
     const testId = node.getAttribute?.('data-testid');
-    if (testId === 'reel-tap-surface') {
+    if (testId === 'reel-tap-surface' || testId === 'video-tap-surface') {
       node = node.parentElement;
       continue;
     }
@@ -193,12 +221,19 @@ const VerticalCtaRow: React.FC<VerticalCtaRowProps> = React.memo(
     splashReplayKey,
     peekOffset,
     followedCreators,
+    sparkedMap,
     currentUserHandle,
+    videoSyncSignal,
     onToggleMute,
+    onToggleSparkItem,
+    onShareCta,
+    onOpenOwnVideoMenu,
+    onOpenFullscreenVideo,
     onOpenCreatorProfile,
     onQuickFollowCreator,
     onOpenReadingView,
     onOpenMediaPreview,
+    onOpenComments,
     onRegisterHorizontalRef,
     onHorizontalScrollOffset,
     onHorizontalIndexCommit,
@@ -345,42 +380,71 @@ const VerticalCtaRow: React.FC<VerticalCtaRowProps> = React.memo(
           onScroll={handleScroll}
           onMomentumScrollEnd={handleMomentumEnd}
           onScrollEndDrag={handleMomentumEnd}
-          renderItem={({ item, index }) => (
-            <View
-              style={[
-                styles.dropCellPage,
-                { width: feedWidth, height: feedHeight },
-                WEB_SNAP_ITEM_STYLE,
-              ]}
-            >
-              <DropCanvasCard
-                drop={item}
-                width={feedWidth}
-                height={feedHeight}
-                insets={insets}
-                navHeight={0}
-                isActive={isRowActive && index === rememberedDropIdx}
-                isMuted={isMuted}
-                onToggleMute={onToggleMute}
-                shouldSuppressTap={shouldSuppressTap}
-                onScrubStateChange={onScrubStateChange}
-                splashReplayKey={splashReplayKey}
-                isAuthorFollowing={followedCreators.includes(item.author.handle)}
-                currentUserHandle={currentUserHandle}
-                onOpenCreatorProfile={onOpenCreatorProfile}
-                onQuickFollowCreator={onQuickFollowCreator}
-                onOpenReadingView={(drop) => onOpenReadingView(channel, drop)}
-                onOpenMediaPreview={onOpenMediaPreview}
-              />
-            </View>
-          )}
+          extraData={{
+            rememberedDropIdx,
+            isRowActive,
+            isScrollEnabled,
+            isMuted,
+            sparkedMap,
+            videoSyncSignal,
+          }}
+          renderItem={({ item, index }) => {
+            const isItemSparked = Boolean(sparkedMap[item.id]);
+            const itemSparkCount = item.sparks + (isItemSparked ? 1 : 0);
+
+            return (
+              <View
+                style={[
+                  styles.dropCellPage,
+                  { width: feedWidth, height: feedHeight },
+                  WEB_SNAP_ITEM_STYLE,
+                ]}
+              >
+                <DropCanvasCard
+                  drop={item}
+                  width={feedWidth}
+                  height={feedHeight}
+                  insets={insets}
+                  navHeight={0}
+                  isActive={isRowActive && index === rememberedDropIdx}
+                  isMuted={isMuted}
+                  onToggleMute={onToggleMute}
+                  shouldSuppressTap={shouldSuppressTap}
+                  onScrubStateChange={onScrubStateChange}
+                  splashReplayKey={splashReplayKey}
+                  isAuthorFollowing={followedCreators.includes(item.author.handle)}
+                  currentUserHandle={currentUserHandle}
+                  sparkCount={itemSparkCount}
+                  isSparked={isItemSparked}
+                  onToggleSpark={() => onToggleSparkItem(channel, item.id)}
+                  onShareDropOrCta={onShareCta}
+                  onOpenDropMenu={
+                    onOpenOwnVideoMenu
+                      ? () => onOpenOwnVideoMenu(channel, item)
+                      : undefined
+                  }
+                  onOpenFullscreenVideo={
+                    onOpenFullscreenVideo
+                      ? (drop, snap) => onOpenFullscreenVideo(channel, drop, snap)
+                      : undefined
+                  }
+                  videoSyncSignal={videoSyncSignal}
+                  onOpenCreatorProfile={onOpenCreatorProfile}
+                  onQuickFollowCreator={onQuickFollowCreator}
+                  onOpenReadingView={(drop) => onOpenReadingView(channel, drop)}
+                  onOpenMediaPreview={onOpenMediaPreview}
+                  onOpenComments={(drop) => onOpenComments(channel, drop)}
+                />
+              </View>
+            );
+          }}
         />
       </Animated.View>
     );
   },
 );
 
-export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = ({
+export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
   insets,
   navHeight,
   isFocused,
@@ -391,7 +455,12 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = ({
   followedCreators,
   tunedInLoomIds,
   currentUserHandle,
+  closedLoomIds,
+  onCountdownExpire,
   isOverlayOpen,
+  isMuted: controlledMuted,
+  onToggleMute: onToggleControlledMute,
+  videoSyncSignal = null,
   channelFocusSignal,
   onRequestSpark,
   onRequestDrop,
@@ -400,6 +469,9 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = ({
   onOpenCreatorProfile,
   onOpenReadingView,
   onOpenMediaPreview,
+  onOpenComments,
+  onOpenOwnVideoMenu,
+  onOpenFullscreenVideo,
   onShowToast,
 }) => {
   const { width: winWidth, height: winHeight } = useWindowDimensions();
@@ -423,7 +495,9 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = ({
   const [dropIndicesByCta, setDropIndicesByCta] = useState<Record<string, number>>(
     {},
   );
-  const [isMuted, setIsMuted] = useState(true);
+  const [internalMuted, setInternalMuted] = useState(true);
+  const isMuted =
+    controlledMuted !== undefined ? controlledMuted : internalMuted;
   const [hasSwipedHorizontally, setHasSwipedHorizontally] = useState(false);
   const [isScrubbingVideo, setIsScrubbingVideo] = useState(false);
 
@@ -1106,6 +1180,12 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = ({
     onRequestSpark(activeChannel, activeDrop.id);
   }, [activeChannel, activeDrop, onRequestSpark]);
 
+  const handleOpenActiveComments = useCallback(() => {
+    if (!activeChannel || !activeDrop) return;
+    triggerLightHaptic();
+    onOpenComments(activeChannel, activeDrop);
+  }, [activeChannel, activeDrop, onOpenComments]);
+
   const handleShareCta = useCallback(async () => {
     if (!activeChannel) return;
     triggerLightHaptic();
@@ -1118,6 +1198,9 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = ({
     onShowToast({ message: 'Loom CTA link copied — ready to share' });
   }, [activeChannel, onShowToast]);
 
+  // The primary CTA ALWAYS navigates into the Loom — even closed/full ones are
+  // fully browseable read-only archives. `onRequestDrop` here is the App's
+  // `handleOpenCtaGrid`, so no Drop submission happens from this bar.
   const handleOpenHeroAction = useCallback(() => {
     if (!activeChannel) return;
     triggerLightHaptic();
@@ -1125,8 +1208,12 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = ({
   }, [activeChannel, onRequestDrop]);
 
   const handleToggleMute = useCallback(() => {
-    setIsMuted((m) => !m);
-  }, []);
+    if (onToggleControlledMute) {
+      onToggleControlledMute();
+    } else {
+      setInternalMuted((m) => !m);
+    }
+  }, [onToggleControlledMute]);
 
   const fadeStyle = useAnimatedStyle(() => ({
     opacity: feedFade.value,
@@ -1136,6 +1223,10 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = ({
   const displaySparkCount = activeDrop
     ? activeDrop.sparks + (isCurrentSparked ? 1 : 0)
     : 0;
+  const activeCommentCount = activeDrop?.comments?.length ?? 0;
+  const isActiveDropVideo = activeDrop
+    ? resolveDropContent(activeDrop).mediaType === 'video'
+    : false;
   const isCurrentChannelTuned = activeChannel
     ? tunedInLoomIds.includes(activeChannel.id)
     : false;
@@ -1145,6 +1236,20 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = ({
         ? 'Tuned In'
         : `Following ${activeChannel.architectHandle}`
       : null;
+  const activeLimitState = activeChannel
+    ? getLoomLimitState(activeChannel)
+    : null;
+  const isActiveWindowClosed =
+    activeLimitState?.isClosed === true ||
+    (activeChannel ? closedLoomIds?.includes(activeChannel.id) === true : false);
+
+  // Pure Loom title only — no counts or status text inside the primary CTA.
+  const heroActionLabel = activeChannel?.title ?? '';
+  const heroMomentumText = activeLimitState?.isTimeExpired
+    ? 'Window closed · Browse all drops inside'
+    : activeLimitState?.isCapReached
+      ? 'Loom full · Browse all drops inside'
+      : activeChannel?.momentumText ?? '';
 
   return (
     <View style={styles.root}>
@@ -1214,6 +1319,8 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = ({
                 isFeedInteractive,
                 isScrubbingVideo,
                 isMuted,
+                sparkedMap,
+                videoSyncSignal,
                 splashReplayKey,
                 followedCreators,
                 tunedInLoomIds,
@@ -1246,12 +1353,19 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = ({
                     splashReplayKey={splashReplayKey}
                     peekOffset={peekOffset}
                     followedCreators={followedCreators}
+                    sparkedMap={sparkedMap}
                     currentUserHandle={currentUserHandle}
+                    videoSyncSignal={videoSyncSignal}
                     onToggleMute={handleToggleMute}
+                    onToggleSparkItem={onRequestSpark}
+                    onShareCta={handleShareCta}
+                    onOpenOwnVideoMenu={onOpenOwnVideoMenu}
+                    onOpenFullscreenVideo={onOpenFullscreenVideo}
                     onOpenCreatorProfile={onOpenCreatorProfile}
                     onQuickFollowCreator={onQuickFollowCreator}
                     onOpenReadingView={onOpenReadingView}
                     onOpenMediaPreview={onOpenMediaPreview}
+                    onOpenComments={onOpenComments}
                     onRegisterHorizontalRef={handleRegisterHorizontalRef}
                     onHorizontalScrollOffset={handleHorizontalScrollOffset}
                     onHorizontalIndexCommit={handleHorizontalIndexCommit}
@@ -1277,6 +1391,7 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = ({
           onSelectDropIndex={handleJumpToDrop}
           onToggleTuneIn={onToggleTuneIn}
           onOpenCreatorProfile={onOpenCreatorProfile}
+          onCountdownExpire={onCountdownExpire}
         />
 
         {/* Horizontal Discovery Cue (fades out after first horizontal swipe) */}
@@ -1289,34 +1404,33 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = ({
           />
         )}
 
-        {/* Zone C: Right Micro-Rail */}
-        {activeChannel && activeDrop && (
+        {/* Zone C: Right Micro-Rail (hidden on Video Drops, preserved for Reels/Photos/Text) */}
+        {activeChannel && activeDrop && !isActiveDropVideo && (
           <RightMicroRail
             navHeight={0}
             sparkCount={displaySparkCount}
             isSparked={isCurrentSparked}
+            commentCount={activeCommentCount}
             onToggleSpark={handleToggleSpark}
+            onOpenComments={handleOpenActiveComments}
             onShareCta={handleShareCta}
           />
         )}
 
-        {/* Zone D: Floating Hero CTA Dock */}
+        {/* Zone D: Floating Hero CTA Dock — always opens the Loom, even as an archive */}
         {activeChannel && (
           <HeroCtaDock
             navHeight={0}
-            actionLabel={`${activeChannel.title} · ${
-              activeChannel.baseDropsCount >= 1000
-                ? formatCompactCount(activeChannel.baseDropsCount)
-                : `${activeChannel.baseDropsCount} ${activeChannel.baseDropsCount === 1 ? 'DROP' : 'DROPS'}`
-            }`}
-            momentumText={activeChannel.momentumText}
+            actionLabel={heroActionLabel}
+            momentumText={heroMomentumText}
             onPress={handleOpenHeroAction}
+            isArchive={isActiveWindowClosed}
           />
         )}
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   root: {

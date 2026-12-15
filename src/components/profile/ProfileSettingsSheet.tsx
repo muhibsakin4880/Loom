@@ -1,6 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import {
-  BackHandler,
   Pressable,
   StyleSheet,
   Text,
@@ -12,10 +11,10 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
-  withTiming,
 } from 'react-native-reanimated';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import { COLORS, FONTS } from '../../theme/tokens';
+import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
 import {
   CameraIcon,
   CloseIcon,
@@ -37,104 +36,83 @@ interface ProfileSettingsSheetProps {
   onToggleEmptyPreview: () => void;
 }
 
-export const ProfileSettingsSheet: React.FC<ProfileSettingsSheetProps> = ({
-  visible,
-  insets,
-  isGuestMode,
-  isEmptyPreview,
-  onClose,
-  onSimulateDeepLink,
-  onReplaySplash,
-  onResetToGuest,
-  onToggleEmptyPreview,
-}) => {
-  const translateY = useSharedValue(420);
-  const backdropOpacity = useSharedValue(0);
+export const ProfileSettingsSheet: React.FC<ProfileSettingsSheetProps> =
+  React.memo(({
+    visible,
+    insets,
+    isGuestMode,
+    isEmptyPreview,
+    onClose,
+    onSimulateDeepLink,
+    onReplaySplash,
+    onResetToGuest,
+    onToggleEmptyPreview,
+  }) => {
+    const dragY = useSharedValue(0);
+    const requestCloseRef = useRef<() => void>(onClose);
 
-  useEffect(() => {
-    if (visible) {
-      backdropOpacity.value = withTiming(1, { duration: 200 });
-      translateY.value = withSpring(0, {
-        damping: 22,
-        stiffness: 250,
-        mass: 0.82,
+    useEffect(() => {
+      if (visible) {
+        dragY.value = 0;
+      }
+    }, [dragY, visible]);
+
+    const triggerClose = useCallback(() => {
+      triggerLightHaptic();
+      requestCloseRef.current();
+    }, []);
+
+    const panGesture = Gesture.Pan()
+      .activeOffsetY([6, 6])
+      .onUpdate((e) => {
+        if (e.translationY > 0) {
+          dragY.value = e.translationY;
+        } else {
+          dragY.value = e.translationY * 0.14;
+        }
+      })
+      .onEnd((e) => {
+        if (e.translationY > 75 || e.velocityY > 520) {
+          runOnJS(triggerClose)();
+        } else {
+          dragY.value = withSpring(0, { damping: 20, stiffness: 260 });
+        }
       });
-    } else {
-      backdropOpacity.value = withTiming(0, { duration: 160 });
-      translateY.value = withTiming(420, { duration: 180 });
-    }
-  }, [backdropOpacity, translateY, visible]);
 
-  useEffect(() => {
-    if (!visible) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [onClose, visible]);
+    const sheetStyle = useAnimatedStyle(() => ({
+      transform: [{ translateY: dragY.value }],
+    }));
 
-  const panGesture = Gesture.Pan()
-    .activeOffsetY([6, 6])
-    .onUpdate((e) => {
-      if (e.translationY > 0) {
-        translateY.value = e.translationY;
-      } else {
-        translateY.value = e.translationY * 0.14;
-      }
-    })
-    .onEnd((e) => {
-      if (e.translationY > 75 || e.velocityY > 520) {
-        translateY.value = withTiming(360, { duration: 170 }, (finished) => {
-          if (finished) runOnJS(onClose)();
-        });
-      } else {
-        translateY.value = withSpring(0, { damping: 20, stiffness: 260 });
-      }
-    });
+    return (
+      <SmoothTransitionOverlay
+        visible={visible}
+        variant="sheet"
+        alignContent="bottom"
+        zIndex={88}
+        onClose={onClose}
+      >
+        {({ requestClose }) => {
+          requestCloseRef.current = requestClose;
+          return (
+            <GestureDetector gesture={panGesture}>
+              <Animated.View
+                style={[
+                  styles.sheet,
+                  { paddingBottom: Math.max(insets.bottom, 16) + 12 },
+                  sheetStyle,
+                ]}
+              >
+                <View style={styles.handleBar} />
 
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
-  }));
-
-  const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-  }));
-
-  if (!visible) return null;
-
-  return (
-    <View style={styles.overlayRoot} pointerEvents="box-none">
-      <Animated.View style={[styles.backdrop, backdropStyle]}>
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={onClose}
-          accessibilityLabel="Close profile settings"
-        />
-      </Animated.View>
-
-      <GestureDetector gesture={panGesture}>
-        <Animated.View
-          style={[
-            styles.sheet,
-            { paddingBottom: Math.max(insets.bottom, 16) + 12 },
-            sheetStyle,
-          ]}
-        >
-          <View style={styles.handleBar} />
-
-          <View style={styles.headerRow}>
-            <Text style={styles.title}>Profile & QA Tools</Text>
-            <Pressable
-              onPress={() => {
-                triggerLightHaptic();
-                onClose();
-              }}
-              style={styles.closeBtn}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Close settings sheet"
-            >
+                <View style={styles.headerRow}>
+                  <Text style={styles.title}>Profile & QA Tools</Text>
+                  <Pressable
+                    onPress={triggerClose}
+                    style={styles.closeBtn}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close settings sheet"
+                  >
               <CloseIcon size={18} color={COLORS.zincLight} />
             </Pressable>
           </View>
@@ -275,28 +253,13 @@ export const ProfileSettingsSheet: React.FC<ProfileSettingsSheetProps> = ({
           </View>
         </Animated.View>
       </GestureDetector>
-    </View>
-  );
-};
+          );
+        }}
+      </SmoothTransitionOverlay>
+    );
+  });
 
 const styles = StyleSheet.create({
-  overlayRoot: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    justifyContent: 'flex-end',
-    zIndex: 88,
-  },
-  backdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.56)',
-  },
   sheet: {
     backgroundColor: 'rgba(18, 18, 22, 0.96)',
     borderTopLeftRadius: 24,

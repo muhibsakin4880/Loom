@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { COLORS } from '../../theme/tokens';
+import { useIsInsideSmoothOverlay } from './SmoothTransitionOverlay';
 
 interface GlassSurfaceProps {
   children: React.ReactNode;
@@ -23,16 +24,22 @@ interface GlassSurfaceProps {
  * Uses native BlurView on iOS, CSS backdrop-filter on Web, and crisp dark translucent
  * charcoal on Android for smooth 60fps performance over moving media.
  */
-export const GlassSurface: React.FC<GlassSurfaceProps> = ({
+export const GlassSurface: React.FC<GlassSurfaceProps> = React.memo(({
   children,
   style,
   intensity = 28,
   borderRadius = 20,
   pointerEvents,
 }) => {
+  const isInsideOverlay = useIsInsideSmoothOverlay();
   const webBackdropStyle =
     Platform.OS === 'web'
-      ? ({ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' } as unknown as ViewStyle)
+      ? isInsideOverlay
+        ? ({ backgroundColor: 'rgba(18, 18, 22, 0.86)' } as ViewStyle)
+        : ({
+            backdropFilter: 'blur(16px)',
+            WebkitBackdropFilter: 'blur(16px)',
+          } as unknown as ViewStyle)
       : undefined;
 
   return (
@@ -56,7 +63,7 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
       {children}
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

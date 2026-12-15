@@ -1,6 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import {
-  BackHandler,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,13 +12,13 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
-  withTiming,
 } from 'react-native-reanimated';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import { CtaChannel } from '../../types/loom';
 import { resolveCreatorProfile } from '../../data/creatorProfiles';
 import { COLORS, FONTS } from '../../theme/tokens';
 import { FollowCreatorButton } from '../common/RelationshipControls';
+import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
 import { CloseIcon } from '../icons/LoomIcons';
 import { triggerLightHaptic } from '../../utils/haptics';
 
@@ -33,106 +32,86 @@ interface FollowingCreatorsSheetProps {
   onOpenCreatorProfile: (handle: string) => void;
 }
 
-export const FollowingCreatorsSheet: React.FC<FollowingCreatorsSheetProps> = ({
-  visible,
-  insets,
-  followedCreators,
-  channelsData,
-  onClose,
-  onToggleFollow,
-  onOpenCreatorProfile,
-}) => {
-  const translateY = useSharedValue(440);
-  const backdropOpacity = useSharedValue(0);
+export const FollowingCreatorsSheet: React.FC<FollowingCreatorsSheetProps> =
+  React.memo(({
+    visible,
+    insets,
+    followedCreators,
+    channelsData,
+    onClose,
+    onToggleFollow,
+    onOpenCreatorProfile,
+  }) => {
+    const dragY = useSharedValue(0);
+    const requestCloseRef = useRef<() => void>(onClose);
 
-  useEffect(() => {
-    if (visible) {
-      backdropOpacity.value = withTiming(1, { duration: 190 });
-      translateY.value = withSpring(0, {
-        damping: 22,
-        stiffness: 255,
-        mass: 0.82,
-      });
-    } else {
-      backdropOpacity.value = withTiming(0, { duration: 150 });
-      translateY.value = withTiming(440, { duration: 170 });
-    }
-  }, [backdropOpacity, translateY, visible]);
-
-  useEffect(() => {
-    if (!visible) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [onClose, visible]);
-
-  const panGesture = Gesture.Pan()
-    .activeOffsetY([6, 6])
-    .onUpdate((e) => {
-      translateY.value =
-        e.translationY > 0 ? e.translationY : e.translationY * 0.14;
-    })
-    .onEnd((e) => {
-      if (e.translationY > 75 || e.velocityY > 520) {
-        translateY.value = withTiming(440, { duration: 170 }, (finished) => {
-          if (finished) runOnJS(onClose)();
-        });
-      } else {
-        translateY.value = withSpring(0, { damping: 20, stiffness: 260 });
+    useEffect(() => {
+      if (visible) {
+        dragY.value = 0;
       }
-    });
+    }, [dragY, visible]);
 
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
-  }));
+    const triggerClose = useCallback(() => {
+      triggerLightHaptic();
+      requestCloseRef.current();
+    }, []);
 
-  const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-  }));
+    const panGesture = Gesture.Pan()
+      .activeOffsetY([6, 6])
+      .onUpdate((e) => {
+        dragY.value =
+          e.translationY > 0 ? e.translationY : e.translationY * 0.14;
+      })
+      .onEnd((e) => {
+        if (e.translationY > 75 || e.velocityY > 520) {
+          runOnJS(triggerClose)();
+        } else {
+          dragY.value = withSpring(0, { damping: 20, stiffness: 260 });
+        }
+      });
 
-  if (!visible) return null;
+    const sheetStyle = useAnimatedStyle(() => ({
+      transform: [{ translateY: dragY.value }],
+    }));
 
-  return (
-    <View style={styles.overlayRoot} pointerEvents="box-none">
-      <Animated.View style={[styles.backdrop, backdropStyle]}>
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={onClose}
-          accessibilityLabel="Close following creators"
-        />
-      </Animated.View>
+    return (
+      <SmoothTransitionOverlay
+        visible={visible}
+        variant="sheet"
+        alignContent="bottom"
+        zIndex={89}
+        backdropColor="rgba(0, 0, 0, 0.58)"
+        onClose={onClose}
+      >
+        {({ requestClose }) => {
+          requestCloseRef.current = requestClose;
+          return (
+            <GestureDetector gesture={panGesture}>
+              <Animated.View
+                style={[
+                  styles.sheet,
+                  { paddingBottom: Math.max(insets.bottom, 16) + 12 },
+                  sheetStyle,
+                ]}
+              >
+                <View style={styles.handleBar} />
 
-      <GestureDetector gesture={panGesture}>
-        <Animated.View
-          style={[
-            styles.sheet,
-            { paddingBottom: Math.max(insets.bottom, 16) + 12 },
-            sheetStyle,
-          ]}
-        >
-          <View style={styles.handleBar} />
-
-          <View style={styles.headerRow}>
-            <View>
-              <Text style={styles.title}>
-                Following ({followedCreators.length})
-              </Text>
-              <Text style={styles.subtitle}>
-                Creators you follow across Loom
-              </Text>
-            </View>
-            <Pressable
-              onPress={() => {
-                triggerLightHaptic();
-                onClose();
-              }}
-              style={styles.closeBtn}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Close following list"
-            >
+                <View style={styles.headerRow}>
+                  <View>
+                    <Text style={styles.title}>
+                      Following ({followedCreators.length})
+                    </Text>
+                    <Text style={styles.subtitle}>
+                      Creators you follow across Loom
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={triggerClose}
+                    style={styles.closeBtn}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close following list"
+                  >
               <CloseIcon size={18} color={COLORS.zincLight} />
             </Pressable>
           </View>
@@ -207,28 +186,13 @@ export const FollowingCreatorsSheet: React.FC<FollowingCreatorsSheetProps> = ({
           )}
         </Animated.View>
       </GestureDetector>
-    </View>
-  );
-};
+          );
+        }}
+      </SmoothTransitionOverlay>
+    );
+  });
 
 const styles = StyleSheet.create({
-  overlayRoot: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    justifyContent: 'flex-end',
-    zIndex: 89,
-  },
-  backdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.58)',
-  },
   sheet: {
     backgroundColor: 'rgba(18, 18, 22, 0.96)',
     borderTopLeftRadius: 24,

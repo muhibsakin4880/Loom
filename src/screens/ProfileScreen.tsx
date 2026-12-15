@@ -18,7 +18,12 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { EdgeInsets } from 'react-native-safe-area-context';
-import { CtaChannel, DropItem, LoomUser } from '../types/loom';
+import {
+  CtaChannel,
+  DropItem,
+  LoomUser,
+  UserStreakState,
+} from '../types/loom';
 import { COLORS, FONTS } from '../theme/tokens';
 import { LoomMark } from '../components/brand/LoomMark';
 import { DropThumbnailContent } from '../components/common/DropThumbnailContent';
@@ -33,6 +38,14 @@ import {
 } from '../components/icons/LoomIcons';
 import { formatCompactCount } from '../utils/format';
 import { formatProfileAccessLabel } from '../utils/dropAccess';
+import { isStreakAtRisk } from '../utils/urgency';
+import {
+  CoolingNudgeCard,
+  FlashCountdownPill,
+  LivePulsePill,
+  StreakFlame,
+  StreakWarningBar,
+} from '../components/common/UrgencySurfaces';
 import {
   computeCreatorInsights,
   computeLoomViews,
@@ -59,6 +72,13 @@ interface ProfileScreenProps {
   followedCreators: string[];
   tunedInLoomIds: string[];
   isEmptyPreview: boolean;
+  currentUserStreak?: UserStreakState | null;
+  closedLoomIds?: string[];
+  onCountdownExpire?: () => void;
+  onStreakExpire?: () => void;
+  onStreakDrop?: () => void;
+  onCoolingDrop?: (channel: CtaChannel) => void;
+  onCoolingShare?: (channel: CtaChannel) => void;
   onRequestSignIn: () => void;
   onShareProfile: () => void;
   onOpenSettings: () => void;
@@ -74,7 +94,7 @@ interface ProfileScreenProps {
   onExploreTrending: () => void;
 }
 
-export const ProfileScreen: React.FC<ProfileScreenProps> = ({
+export const ProfileScreen: React.FC<ProfileScreenProps> = React.memo(({
   insets,
   navHeight,
   user,
@@ -83,6 +103,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   followedCreators,
   tunedInLoomIds,
   isEmptyPreview,
+  currentUserStreak = null,
+  closedLoomIds,
+  onCountdownExpire,
+  onStreakExpire,
+  onStreakDrop,
+  onCoolingDrop,
+  onCoolingShare,
   onRequestSignIn,
   onShareProfile,
   onOpenSettings,
@@ -179,6 +206,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     !user || isEmptyPreview ? 0 : (user.baseFollowersCount ?? 1200);
   const followedCount = !user || isEmptyPreview ? 0 : followedCreators.length;
   const reachCount = insights ? insights.totalReach : 0;
+  const showStreakWarning =
+    !isEmptyPreview && isStreakAtRisk(currentUserStreak);
+  const hasNoStreak =
+    !isEmptyPreview && (currentUserStreak?.streakDays ?? 0) === 0;
 
   const tileWidth = Math.floor((width - 32 - 10) / 2);
   const isCompactWidth = width < 380;
@@ -295,6 +326,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </View>
       </View>
 
+      {/* B. At-risk Hard Streak — ultra-slim obsidian strip, no left accent */}
+      {showStreakWarning && currentUserStreak && (
+        <View style={styles.streakWarningWrap}>
+          <StreakWarningBar
+            streakDays={currentUserStreak.streakDays}
+            expiresAt={currentUserStreak.streakExpiresAt}
+            onExpire={onStreakExpire}
+            onDrop={() => onStreakDrop?.()}
+          />
+        </View>
+      )}
+
       <ScrollView
         style={styles.scrollArea}
         contentContainerStyle={{ paddingBottom: navHeight + 36 }}
@@ -327,9 +370,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 )}
               </View>
 
-              <Text style={styles.metaLocationText} numberOfLines={1}>
-                {user.handle} · {user.city}
-              </Text>
+              <View style={styles.handleStreakRow}>
+                <Text style={styles.metaLocationText} numberOfLines={1}>
+                  {user.handle} · {user.city}
+                </Text>
+                <StreakFlame days={currentUserStreak?.streakDays ?? 0} />
+              </View>
 
               <Text
                 style={[
@@ -343,6 +389,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 {user.tagline ??
                   'Starting prompts & collecting midnight stories.'}
               </Text>
+
+              {hasNoStreak && (
+                <Text style={styles.streakResetText} numberOfLines={1}>
+                  Streak reset to 0 · Drop today to start a new run
+                </Text>
+              )}
             </View>
           </View>
 
@@ -516,7 +568,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       channel.baseDropsCount === 1 ? 'Drop' : 'Drops';
 
                     return (
-                      <View key={channel.id} style={styles.loomBannerCard}>
+                      <React.Fragment key={channel.id}>
+                      <View style={styles.loomBannerCard}>
                         <DropThumbnailContent
                           drop={seedDrop}
                           variant="banner"
@@ -557,6 +610,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                               />
                               <Text style={styles.liveChipText}>Live</Text>
                             </View>
+                            {(channel.isFlash || channel.maxDrops != null) && (
+                              <FlashCountdownPill
+                                channel={channel}
+                                compact
+                                onExpire={onCountdownExpire}
+                              />
+                            )}
+                            <LivePulsePill
+                              status={channel.pulseStatus}
+                              compact
+                            />
                           </View>
 
                           <Pressable
@@ -667,6 +731,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                           </View>
                         </View>
                       </View>
+
+                      {/* Architect-only Cooling-Off Nudge, directly beneath its Loom */}
+                      {channel.pulseStatus === 'cooling' && (
+                        <CoolingNudgeCard
+                          onDropReply={() => onCoolingDrop?.(channel)}
+                          onShare={() => onCoolingShare?.(channel)}
+                        />
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </View>
@@ -895,7 +968,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       </ScrollView>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   root: {
@@ -948,6 +1021,22 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     paddingBottom: 18,
     gap: 10,
+  },
+  streakWarningWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+  },
+  handleStreakRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 0,
+  },
+  streakResetText: {
+    marginTop: 5,
+    fontFamily: FONTS.medium,
+    fontSize: 11.5,
+    color: COLORS.zincDim,
   },
   identityRow: {
     flexDirection: 'row',

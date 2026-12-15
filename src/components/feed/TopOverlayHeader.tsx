@@ -23,6 +23,7 @@ import {
 } from '../icons/LoomIcons';
 import { ResolvedDropContent, resolveDropContent } from '../../utils/dropContent';
 import { triggerLightHaptic } from '../../utils/haptics';
+import { FlashCountdownPill } from '../common/UrgencySurfaces';
 
 interface TopOverlayHeaderProps {
   insets: EdgeInsets;
@@ -36,6 +37,7 @@ interface TopOverlayHeaderProps {
   onSelectDropIndex?: (index: number) => void;
   onToggleTuneIn?: (channel: CtaChannel) => void;
   onOpenCreatorProfile?: (handle: string) => void;
+  onCountdownExpire?: () => void;
 }
 
 const DROP_FORMAT_META: Record<
@@ -63,7 +65,7 @@ const FormatBadge: React.FC<{ label: ResolvedDropContent['badgeLabel'] }> = ({
   );
 };
 
-export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = ({
+export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = React.memo(({
   insets,
   viewportWidth,
   activeTab,
@@ -75,6 +77,7 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = ({
   onSelectDropIndex,
   onToggleTuneIn,
   onOpenCreatorProfile,
+  onCountdownExpire,
 }) => {
   const activeDrop = channel?.drops[activeDropIndex];
   const activeBadgeLabel: ResolvedDropContent['badgeLabel'] = activeDrop
@@ -163,7 +166,7 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = ({
                 activeTab === 'trending' && styles.tabLabelActive,
               ]}
             >
-              Trending
+              Weave
             </Text>
           </Pressable>
           <Pressable
@@ -179,7 +182,7 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = ({
                 activeTab === 'fresh' && styles.tabLabelActive,
               ]}
             >
-              Fresh
+              Following
             </Text>
           </Pressable>
           <Pressable
@@ -220,6 +223,7 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = ({
               </Text>
             </View>
           )}
+
 
           <View pointerEvents="none">
             <Text
@@ -263,6 +267,14 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = ({
               <Text style={styles.dropsCountText} numberOfLines={1}>
                 {channel.totalDropsLabel}
               </Text>
+
+              {(channel.isFlash || channel.maxDrops != null) && (
+                <FlashCountdownPill
+                  channel={channel}
+                  compact
+                  onExpire={onCountdownExpire}
+                />
+              )}
             </View>
 
             <TuneInLoomButton
@@ -308,7 +320,7 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = ({
       )}
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   wrapper: {
