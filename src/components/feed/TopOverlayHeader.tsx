@@ -89,6 +89,15 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = React.memo(({
     ? resolveDropContent(activeDrop).badgeLabel
     : 'PHOTO';
   const isCompactWidth = viewportWidth < 378;
+  const isNarrowMeta = viewportWidth < 430;
+  const hasUrgencyPill = Boolean(
+    channel && (channel.isFlash || channel.maxDrops != null),
+  );
+  const compactDropsLabel = channel
+    ? isNarrowMeta && hasUrgencyPill
+      ? channel.totalDropsLabel.replace(/\s+drops?$/i, '')
+      : channel.totalDropsLabel
+    : '';
   const tabWidth = isCompactWidth ? 76 : 82;
   const tabIndex =
     activeTab === 'trending' ? 0 : activeTab === 'fresh' ? 1 : 2;
@@ -130,16 +139,19 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = React.memo(({
       ]}
       pointerEvents="box-none"
     >
-      {/* Top-to-transparent dark vignette for effortless typography contrast */}
+      {/* Proportionate top-to-transparent dark vignette matching the slimmer header */}
       <LinearGradient
         colors={[
-          'rgba(9, 9, 11, 0.95)',
-          'rgba(9, 9, 11, 0.78)',
-          'rgba(9, 9, 11, 0.38)',
+          'rgba(9, 9, 11, 0.90)',
+          'rgba(9, 9, 11, 0.62)',
+          'rgba(9, 9, 11, 0.22)',
           'rgba(9, 9, 11, 0)',
         ]}
-        locations={[0, 0.48, 0.80, 1]}
-        style={[styles.topVignette, { height: insets.top + 224 }]}
+        locations={[0, 0.45, 0.78, 1]}
+        style={[
+          styles.topVignette,
+          { height: insets.top + (originBadge ? 172 : 148) },
+        ]}
         pointerEvents="none"
       />
 
@@ -214,7 +226,7 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = React.memo(({
         </View>
       </View>
 
-      {/* Row 2: CTA Context Banner */}
+      {/* Row 2: Compact Single-Line Loom Metadata (Title lives exclusively in bottom Coral CTA) */}
       {channel && (
         <Animated.View
           style={[styles.contextBanner, bannerAnimStyle]}
@@ -229,37 +241,33 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = React.memo(({
             </View>
           )}
 
-
-          <View pointerEvents="none">
-            <Text
+          <View
+            testID="home-header-meta-row"
+            style={styles.metaRow}
+            pointerEvents="box-none"
+          >
+            <View
               style={[
-                styles.ctaTitle,
-                isCompactWidth && styles.ctaTitleCompact,
+                styles.metaLeftGroup,
+                isNarrowMeta && hasUrgencyPill && styles.metaLeftGroupTight,
               ]}
-              numberOfLines={2}
+              pointerEvents="box-none"
             >
-              {channel.title}
-            </Text>
-
-            {channel.instruction && (
-              <Text style={styles.instructionText} numberOfLines={1}>
-                {channel.instruction}
-              </Text>
-            )}
-          </View>
-
-          <View style={styles.metaRow} pointerEvents="box-none">
-            <View style={styles.metaLeftGroup} pointerEvents="box-none">
               <Pressable
                 onPress={() => {
                   triggerLightHaptic();
                   onOpenCreatorProfile?.(channel.architectHandle);
                 }}
                 hitSlop={6}
+                style={styles.architectBtn}
                 accessibilityRole="button"
                 accessibilityLabel={`Open creator profile ${channel.architectHandle}`}
               >
-                <Text style={styles.architectText}>
+                <Text
+                  style={styles.architectText}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
                   by{' '}
                   <Text style={styles.architectHandle}>
                     {channel.architectHandle}
@@ -267,31 +275,40 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = React.memo(({
                 </Text>
               </Pressable>
 
-              <FormatBadge label={activeBadgeLabel} />
+              <View style={styles.metaNoShrink}>
+                <FormatBadge label={activeBadgeLabel} />
+              </View>
 
-              <Text style={styles.dropsCountText} numberOfLines={1}>
-                {channel.totalDropsLabel}
+              <Text
+                style={styles.dropsCountText}
+                numberOfLines={1}
+              >
+                {compactDropsLabel}
               </Text>
 
-              {(channel.isFlash || channel.maxDrops != null) && (
-                <FlashCountdownPill
-                  channel={channel}
-                  compact
-                  onExpire={onCountdownExpire}
-                />
+              {hasUrgencyPill && (
+                <View style={styles.metaNoShrink}>
+                  <FlashCountdownPill
+                    channel={channel}
+                    compact
+                    onExpire={onCountdownExpire}
+                  />
+                </View>
               )}
             </View>
 
-            <TuneInLoomButton
-              isTunedIn={isTunedIn}
-              compact
-              onPress={() => onToggleTuneIn?.(channel)}
-              accessibilityLabel={
-                isTunedIn
-                  ? `Tuned in to ${channel.title}`
-                  : `Tune in to ${channel.title}`
-              }
-            />
+            <View style={styles.metaNoShrink}>
+              <TuneInLoomButton
+                isTunedIn={isTunedIn}
+                compact
+                onPress={() => onToggleTuneIn?.(channel)}
+                accessibilityLabel={
+                  isTunedIn
+                    ? `Tuned in to ${channel.title}`
+                    : `Tune in to ${channel.title}`
+                }
+              />
+            </View>
           </View>
         </Animated.View>
       )}
@@ -303,6 +320,7 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = React.memo(({
           activeDropIndex={activeDropIndex}
           activeStoryFrameIndex={activeStoryFrameIndex}
           onSelectDropIndex={onSelectDropIndex}
+          style={styles.headerRail}
         />
       )}
     </View>
@@ -385,7 +403,7 @@ const styles = StyleSheet.create({
     opacity: 0.85,
   },
   contextBanner: {
-    marginTop: 12,
+    marginTop: 8,
   },
   originPill: {
     alignSelf: 'flex-start',
@@ -412,47 +430,35 @@ const styles = StyleSheet.create({
     color: COLORS.zincLight,
     letterSpacing: 0.2,
   },
-  ctaTitle: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 22,
-    lineHeight: 27,
-    letterSpacing: 0.45,
-    color: COLORS.white,
-    textShadowColor: 'rgba(0, 0, 0, 0.45)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
-  },
-  ctaTitleCompact: {
-    fontSize: 19,
-    lineHeight: 24,
-  },
-  instructionText: {
-    marginTop: 3,
-    fontFamily: FONTS.medium,
-    fontSize: 12.5,
-    color: COLORS.zincLight,
-    textShadowColor: 'rgba(0, 0, 0, 0.6)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
-  },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    marginTop: 8,
+    gap: 6,
+    minHeight: 28,
   },
   metaLeftGroup: {
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 7,
+    flexWrap: 'nowrap',
+    gap: 6.5,
+    overflow: 'hidden',
+  },
+  metaLeftGroupTight: {
+    gap: 4.5,
+  },
+  metaNoShrink: {
+    flexShrink: 0,
+  },
+  architectBtn: {
+    flexShrink: 1,
+    minWidth: 0,
   },
   architectText: {
     fontFamily: FONTS.medium,
-    fontSize: 12.5,
+    fontSize: 11.5,
     color: COLORS.zincLight,
     textShadowColor: 'rgba(0, 0, 0, 0.65)',
     textShadowOffset: { width: 0, height: 1 },
@@ -466,9 +472,9 @@ const styles = StyleSheet.create({
   formatPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4.5,
-    paddingHorizontal: 8.5,
-    paddingVertical: 3.5,
+    gap: 3.5,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
     borderRadius: 999,
     backgroundColor: 'rgba(18, 18, 22, 0.72)',
     borderWidth: 1,
@@ -476,16 +482,20 @@ const styles = StyleSheet.create({
   },
   formatPillText: {
     fontFamily: FONTS.semiBold,
-    fontSize: 11,
+    fontSize: 10,
     color: COLORS.white,
     letterSpacing: 0.2,
   },
   dropsCountText: {
+    flexShrink: 0,
     fontFamily: FONTS.medium,
-    fontSize: 12,
+    fontSize: 11,
     color: COLORS.zincLight,
     textShadowColor: 'rgba(0, 0, 0, 0.65)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,
+  },
+  headerRail: {
+    marginTop: 8,
   },
 });

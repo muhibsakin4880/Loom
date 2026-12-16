@@ -301,6 +301,7 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
     const [sortByTop, setSortByTop] = useState(true);
     const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');
     const [nearMeOnly, setNearMeOnly] = useState(false);
+    const [measuredGridWidth, setMeasuredGridWidth] = useState(0);
 
     const gridScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
     const prevChannelIdRef = useRef<string | null>(null);
@@ -421,7 +422,9 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
       formatFilter === 'all' ? null : FORMAT_FILTER_META[formatFilter];
 
     const isCompactWidth = width < 375;
-    const tileWidth = Math.floor((width - 28 - 10) / 2);
+    const effectiveGridWidth =
+      measuredGridWidth > 0 ? measuredGridWidth : Math.max(200, width - 28);
+    const tileWidth = Math.max(120, Math.floor((effectiveGridWidth - 10) / 2));
 
     return (
       <SmoothTransitionOverlay
@@ -799,7 +802,18 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
               </Pressable>
             </GlassSurface>
           ) : (
-            <Animated.View style={[styles.gridWrap, gridFadeStyle]}>
+            <Animated.View
+              testID="collection-drops-grid"
+              onLayout={(e) => {
+                const measured = Math.floor(e.nativeEvent.layout.width);
+                if (measured > 0) {
+                  setMeasuredGridWidth((prev) =>
+                    prev === measured ? prev : measured,
+                  );
+                }
+              }}
+              style={[styles.gridWrap, gridFadeStyle]}
+            >
               {displayedDrops.map((drop) => (
                 <GridDropTile
                   key={drop.id}
@@ -1191,6 +1205,7 @@ const styles = StyleSheet.create({
     paddingTop: 12,
   },
   gridWrap: {
+    width: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,

@@ -68,6 +68,8 @@ interface DropCanvasCardProps {
   isPreview?: boolean;
   /** Collection viewer draws its own contributor + format chrome in the bottom dock. */
   isCollectionViewer?: boolean;
+  /** True on Home Feed's Tuned In tab where an origin micro-pill adds ~24px to the header. */
+  hasOriginBadge?: boolean;
   /** Returns true when parent scroll container just dragged, suppressing accidental reel pause */
   shouldSuppressTap?: () => boolean;
   /** Notifies parent 2D scroll containers when user scrubs a Video seek bar */
@@ -106,6 +108,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
   onToggleMute,
   isPreview = false,
   isCollectionViewer = false,
+  hasOriginBadge = false,
   shouldSuppressTap,
   onScrubStateChange,
   splashReplayKey = 0,
@@ -475,7 +478,12 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
     Math.floor((reelElapsedMs + 250) / 1000),
   );
 
-  const hudTopOffset = isPreview ? insets.top + 88 : insets.top + 164;
+  const homeHeaderExtra = hasOriginBadge ? 24 : 0;
+  const hudTopOffset = isPreview
+    ? insets.top + 88
+    : isCollectionViewer
+      ? insets.top + 164
+      : insets.top + 114 + homeHeaderExtra;
   const contributorBottom = isPreview
     ? Math.max(insets.bottom, 16) + 96
     : navHeight + 116;
@@ -488,7 +496,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
     ? insets.top + 86
     : isCollectionViewer
       ? Math.max(insets.top, 10) + 92
-      : insets.top + 166;
+      : insets.top + 120 + homeHeaderExtra;
   const readingBottomPad = isPreview
     ? Math.max(insets.bottom, 16) + 96
     : isCollectionViewer
@@ -507,7 +515,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
     ? insets.top + 84
     : isCollectionViewer
       ? Math.max(insets.top, 10) + 74
-      : insets.top + 216;
+      : insets.top + 114 + homeHeaderExtra;
   const storySegmentedLineTop = Math.max(insets.top, 10) + 58;
   const storyCaptionBottom = isPreview
     ? Math.max(insets.bottom, 16) + 108
@@ -528,7 +536,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
     ? insets.top + 84
     : isCollectionViewer
       ? Math.max(insets.top, 10) + 84
-      : insets.top + 150;
+      : insets.top + 112 + homeHeaderExtra;
   const videoStackBottom = isPreview
     ? Math.max(insets.bottom, 16) + 90
     : isCollectionViewer

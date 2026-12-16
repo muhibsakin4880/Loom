@@ -35,7 +35,6 @@ import { DropCanvasCard } from '../components/feed/DropCanvasCard';
 import { TopOverlayHeader } from '../components/feed/TopOverlayHeader';
 import { RightMicroRail } from '../components/feed/RightMicroRail';
 import { HeroCtaDock } from '../components/feed/HeroCtaDock';
-import { HorizontalPeekCue } from '../components/feed/HorizontalPeekCue';
 import { ToastPayload } from '../components/feed/ToastBanner';
 import { GlassSurface } from '../components/common/GlassSurface';
 import {
@@ -388,6 +387,7 @@ const VerticalCtaRow: React.FC<VerticalCtaRowProps> = React.memo(
           onMomentumScrollEnd={handleMomentumEnd}
           onScrollEndDrag={handleMomentumEnd}
           extraData={{
+            feedTab,
             rememberedDropIdx,
             isRowActive,
             isScrollEnabled,
@@ -413,6 +413,7 @@ const VerticalCtaRow: React.FC<VerticalCtaRowProps> = React.memo(
                   height={feedHeight}
                   insets={insets}
                   navHeight={0}
+                  hasOriginBadge={feedTab === 'tuned_in'}
                   isSelectedSlide={isCurrentRow && index === rememberedDropIdx}
                   isActive={isRowActive && index === rememberedDropIdx}
                   isMuted={isMuted}
@@ -508,7 +509,6 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
   const [internalMuted, setInternalMuted] = useState(true);
   const isMuted =
     controlledMuted !== undefined ? controlledMuted : internalMuted;
-  const [hasSwipedHorizontally, setHasSwipedHorizontally] = useState(false);
   const [isScrubbingVideo, setIsScrubbingVideo] = useState(false);
   const [activeStoryFrame, setActiveStoryFrame] = useState<{
     dropId: string;
@@ -647,9 +647,6 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
       hList?.scrollToOffset({ offset, animated });
       horizontalScrollXRef.current[channelId] = offset;
 
-      if (clamped !== 0) {
-        setHasSwipedHorizontally(true);
-      }
       setDropIndicesByCta((prev) => {
         if ((prev[channelId] ?? 0) === clamped) return prev;
         return { ...prev, [channelId]: clamped };
@@ -688,7 +685,6 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
       if (idx < 0) return false;
 
       if (signal.targetDropIndex !== undefined) {
-        setHasSwipedHorizontally(true);
         setDropIndicesByCta((prev) => ({
           ...prev,
           [signal.channelId]: signal.targetDropIndex ?? 0,
@@ -747,7 +743,6 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
   useEffect(() => {
     if (splashReplayKey > 0) {
       hasRunPeekRef.current = false;
-      setHasSwipedHorizontally(false);
     }
   }, [splashReplayKey]);
 
@@ -797,9 +792,6 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
 
   const handleHorizontalIndexCommit = useCallback(
     (channelId: string, nextIdx: number, isUserInteraction: boolean) => {
-      if (isUserInteraction && nextIdx !== 0) {
-        setHasSwipedHorizontally(true);
-      }
       setDropIndicesByCta((prev) => {
         if ((prev[channelId] ?? 0) === nextIdx) return prev;
         if (isUserInteraction) {
@@ -1430,16 +1422,6 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
           onOpenCreatorProfile={onOpenCreatorProfile}
           onCountdownExpire={onCountdownExpire}
         />
-
-        {/* Horizontal Discovery Cue (fades out after first horizontal swipe) */}
-        {activeChannel && activeDrop && (
-          <HorizontalPeekCue
-            visible={!hasSwipedHorizontally && activeDropIdx === 0 && splashFinished}
-            navHeight={0}
-            currentIndex={activeDropIdx}
-            totalDrops={activeChannel.drops.length}
-          />
-        )}
 
         {/* Zone C: Right Micro-Rail (hidden on Video Drops, preserved for Reels/Photos/Text) */}
         {activeChannel && activeDrop && !isActiveDropVideo && (
