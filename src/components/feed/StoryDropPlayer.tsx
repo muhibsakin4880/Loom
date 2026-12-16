@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   GestureResponderEvent,
   Image,
+  LayoutChangeEvent,
   Platform,
   StyleSheet,
   Text,
@@ -30,6 +33,10 @@ interface StoryDropPlayerProps {
   splashReplayKey?: number;
   /** Fires strictly on discrete frame index changes (never per-ms ticks). */
   onFrameChange?: (dropId: string, frameIndex: number) => void;
+  /** Renders the Story-only smooth segmented line inside the Collection Viewer (false on Home Feed). */
+  showStorySegmentedLine?: boolean;
+  /** Top Y offset for the segmented line when `showStorySegmentedLine` is true. */
+  segmentedLineTopOffset?: number;
 }
 
 const DEFAULT_FRAME_MS = 5000;
@@ -56,12 +63,18 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
     shouldSuppressTap,
     splashReplayKey = 0,
     onFrameChange,
+    showStorySegmentedLine = false,
+    segmentedLineTopOffset,
   }) => {
     const [frameIndex, setFrameIndex] = useState(0);
+    const [frameRunId, setFrameRunId] = useState(0);
     const [isHoldPaused, setIsHoldPaused] = useState(false);
     const [failedUrls, setFailedUrls] = useState<Record<string, boolean>>({});
+    const [measuredSegmentWidth, setMeasuredSegmentWidth] = useState(0);
 
     const stageRef = useRef<React.ComponentRef<typeof View>>(null);
+    const activeFillProgress = useRef(new Animated.Value(0)).current;
+    const fillAnimRef = useRef<Animated.CompositeAnimation | null>(null);
     const elapsedMsRef = useRef(0);
     const lastTickRef = useRef(0);
     const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -110,6 +123,9 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
     useEffect(() => {
       if (!isSelectedDrop) {
         clearHoldTimer();
+        fillAnimRef.current?.stop();
+        fillAnimRef.current = null;
+        activeFillProgress.setValue(0);
         gestureActiveRef.current = false;
         gestureOriginRef.current = null;
         didDragRef.current = false;
@@ -118,22 +134,30 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
         setFrameIndex(0);
         elapsedMsRef.current = 0;
       }
-    }, [clearHoldTimer, isSelectedDrop]);
+    }, [activeFillProgress, clearHoldTimer, isSelectedDrop]);
 
     useEffect(() => {
       clearHoldTimer();
+      fillAnimRef.current?.stop();
+      fillAnimRef.current = null;
+      activeFillProgress.setValue(0);
       gestureActiveRef.current = false;
       gestureOriginRef.current = null;
       didDragRef.current = false;
       didHoldPauseRef.current = false;
       setIsHoldPaused(false);
       setFrameIndex(0);
+      setFrameRunId(0);
       setFailedUrls({});
       elapsedMsRef.current = 0;
-    }, [clearHoldTimer, dropId, splashReplayKey]);
+    }, [activeFillProgress, clearHoldTimer, dropId, splashReplayKey]);
 
     useEffect(() => {
-      return () => clearHoldTimer();
+      return () => {
+        clearHoldTimer();
+        fillAnimRef.current?.stop();
+        fillAnimRef.current = null;
+      };
     }, [clearHoldTimer]);
 
     // Notify parent strictly on discrete active frame index changes (never ms ticks)
@@ -173,6 +197,68 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
       isSelectedDrop,
     ]);
 
+    // Leaf-isolated 60fps GPU segment fill for the Inside-Loom Collection Viewer
+    useEffect(() => {
+      if (!showStorySegmentedLine || frames.length === 0) return;
+
+      if (!isSelectedDrop) {
+        fillAnimRef.current?.stop();
+        fillAnimRef.current = null;
+        activeFillProgress.setValue(0);
+        return;
+      }
+
+      if (!isPlaying || isHoldPaused) {
+        fillAnimRef.current?.stop();
+        fillAnimRef.current = null;
+        activeFillProgress.stopAnimation((stoppedValue) => {
+          if (Number.isFinite(stoppedValue) && stoppedValue >= 0 && stoppedValue <= 1) {
+            elapsedMsRef.current = Math.min(
+              frameDurationMs - 50,
+              Math.round(stoppedValue * frameDurationMs),
+            );
+          }
+        });
+        return;
+      }
+
+      const startRatio = Math.max(
+        0,
+        Math.min(1, elapsedMsRef.current / frameDurationMs),
+      );
+      const remainingMs = Math.max(16, frameDurationMs - elapsedMsRef.current);
+
+      fillAnimRef.current?.stop();
+      activeFillProgress.setValue(startRatio);
+      const anim = Animated.timing(activeFillProgress, {
+        toValue: 1,
+        duration: remainingMs,
+        easing: Easing.linear,
+        useNativeDriver: Platform.OS !== 'web',
+      });
+      fillAnimRef.current = anim;
+      anim.start();
+
+      return () => {
+        anim.stop();
+        if (fillAnimRef.current === anim) {
+          fillAnimRef.current = null;
+        }
+      };
+    }, [
+      activeFillProgress,
+      dropId,
+      frameDurationMs,
+      frameRunId,
+      frames.length,
+      isHoldPaused,
+      isPlaying,
+      isSelectedDrop,
+      safeIndex,
+      showStorySegmentedLine,
+      splashReplayKey,
+    ]);
+
     const jumpToFrame = useCallback((nextIndex: number) => {
       const len = framesLengthRef.current;
       if (len === 0) return;
@@ -180,6 +266,14 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
       elapsedMsRef.current = 0;
       lastTickRef.current = Date.now();
       setFrameIndex(wrapped);
+      setFrameRunId((n) => n + 1);
+    }, []);
+
+    const handleSegmentTrackLayout = useCallback((e: LayoutChangeEvent) => {
+      const w = e.nativeEvent.layout.width;
+      if (w > 0) {
+        setMeasuredSegmentWidth((prev) => (Math.abs(prev - w) > 0.5 ? w : prev));
+      }
     }, []);
 
     // Passive movement-aware gesture lifecycle (never claims responder or stops propagation)
@@ -402,6 +496,15 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
     const isPhotoBroken = !photoUrl || Boolean(failedUrls[photoUrl]);
     const trimmedText = activeFrame.text?.trim();
     const isLongTextSlide = (trimmedText?.length ?? 0) > 110;
+    const resolvedLineTop =
+      segmentedLineTopOffset ?? Math.max(0, topChromeOffset - 16);
+    const estimatedSegmentWidth = Math.max(
+      12,
+      (Math.max(120, width) - 28 - Math.max(0, frames.length - 1) * 4) /
+        Math.max(1, frames.length),
+    );
+    const activeSegmentWidth =
+      measuredSegmentWidth > 0 ? measuredSegmentWidth : estimatedSegmentWidth;
 
     return (
       <View
@@ -493,6 +596,57 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
           accessibilityLabel={`Story frame ${safeIndex + 1} of ${frames.length}. Tap right for next, tap left for previous, hold to pause.`}
         />
 
+        {/* Story-Only Smooth Segmented Line (Collection Viewer ONLY; never on Home Feed) */}
+        {showStorySegmentedLine && frames.length > 0 && (
+          <View
+            testID="viewer-story-segmented-line"
+            style={[styles.segmentedLineWrap, { top: resolvedLineTop }]}
+            pointerEvents="none"
+            accessibilityLabel={`Story frame ${safeIndex + 1} of ${frames.length}`}
+          >
+            {frames.map((frame, idx) => {
+              const isCompleted = idx < safeIndex;
+              const isCurrent = idx === safeIndex;
+
+              return (
+                <View
+                  key={frame.id || `${dropId}-seg-${idx}`}
+                  testID={`viewer-story-segment-${idx}`}
+                  onLayout={idx === 0 ? handleSegmentTrackLayout : undefined}
+                  style={styles.segmentedTrack}
+                >
+                  {isCompleted && (
+                    <View
+                      testID={`viewer-story-segment-done-${idx}`}
+                      style={styles.segmentedFillDone}
+                    />
+                  )}
+                  {isCurrent && (
+                    <Animated.View
+                      testID={`viewer-story-segment-active-${idx}`}
+                      style={[
+                        styles.segmentedFillActive,
+                        {
+                          width: activeSegmentWidth,
+                          transform: [
+                            {
+                              translateX: activeFillProgress.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [-activeSegmentWidth / 2, 0],
+                              }),
+                            },
+                            { scaleX: activeFillProgress },
+                          ],
+                        },
+                      ]}
+                    />
+                  )}
+                </View>
+              );
+            })}
+          </View>
+        )}
+
         {/* Upper-Right Compact STORY · X/N Status Pill */}
         <View
           style={[styles.storyPillWrap, { top: topChromeOffset }]}
@@ -574,6 +728,33 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.medium,
     fontSize: 18,
     lineHeight: 27,
+  },
+  segmentedLineWrap: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    zIndex: 14,
+  },
+  segmentedTrack: {
+    flex: 1,
+    height: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    overflow: 'hidden',
+  },
+  segmentedFillDone: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: COLORS.white,
+  },
+  segmentedFillActive: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: COLORS.coral,
   },
   storyPillWrap: {
     position: 'absolute',

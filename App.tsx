@@ -41,6 +41,7 @@ import {
   LoomUser,
   MediaPickerKind,
   PendingAuthAction,
+  PulseNotification,
   UserStreakState,
 } from './src/types/loom';
 import { SplashOverlay } from './src/components/splash/SplashOverlay';
@@ -54,6 +55,8 @@ import {
   DiscoverCatalogueModalPayload,
 } from './src/components/discover/DiscoverCatalogueModal';
 import { INITIAL_DISCOVER_RECENT_SEARCHES } from './src/data/creatorProfiles';
+import { INITIAL_PULSE_NOTIFICATIONS } from './src/data/mockPulse';
+import { PulseScreen } from './src/screens/PulseScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import {
   BottomNavBar,
@@ -95,6 +98,8 @@ import {
   getClosedPillLabel,
   getClosedToastMessage,
   getLoomLimitState,
+  isFlashLoom,
+  isStreakAtRisk,
 } from './src/utils/urgency';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -179,6 +184,10 @@ function LoomAppContent() {
   // Switch to Guest Mode in Settings anytime to test Just-In-Time Auth handoffs.
   const [user, setUser] = useState<LoomUser | null>(DEFAULT_SIGNED_IN_USER);
   const [channelsState, setChannelsState] = useState<CtaChannel[]>(CTA_CHANNELS);
+  const [notifications, setNotifications] = useState<PulseNotification[]>(
+    INITIAL_PULSE_NOTIFICATIONS,
+  );
+  const [pulseUrgencyAcknowledged, setPulseUrgencyAcknowledged] = useState(false);
 
   // Hard Streaks: pre-seeded at 9 days, dying in 1h 40m so the at-risk warning,
   // live countdown and streak-save flow are all testable immediately on load.
@@ -490,7 +499,7 @@ function LoomAppContent() {
         ),
       );
       if (!suppressToast) {
-        showToast({ message: 'Pulse revived — back in Trending.' }, 2600);
+        showToast({ message: 'Pulse revived — back in Trending' }, 2600);
       }
       return true;
     },
@@ -1327,6 +1336,7 @@ function LoomAppContent() {
           };
         }),
       );
+      setNotifications((prev) => prev.filter((n) => n.dropId !== drop.id));
       setProfileViewerTarget(null);
       if (readingTarget?.dropId === drop.id) {
         setReadingTarget(null);
@@ -1385,13 +1395,18 @@ function LoomAppContent() {
     [showToast],
   );
 
-  /** Cooling-nudge Share: shares AND instantly revives an owned cooling Loom. */
+  /** Cooling-nudge Share: copies link AND instantly revives an owned cooling Loom. */
   const handleCoolingShare = useCallback(
     (channel: CtaChannel) => {
-      void handleShareCtaFromGrid(channel);
-      revivePulseForChannel(channel.id);
+      void Clipboard.setStringAsync(`https://loom.social/cta/${channel.id}`).catch(
+        () => {},
+      );
+      const revived = revivePulseForChannel(channel.id);
+      if (!revived) {
+        showToast({ message: 'Loom CTA link copied — ready to share' }, 2400);
+      }
     },
-    [handleShareCtaFromGrid, revivePulseForChannel],
+    [revivePulseForChannel, showToast],
   );
 
   const handleToggleGuestMode = useCallback(() => {
@@ -1560,6 +1575,35 @@ function LoomAppContent() {
     [],
   );
 
+  const handleOpenPulseDropComments = useCallback(
+    (ch: CtaChannel, drop: DropItem) => {
+      setProfileViewerTarget({
+        channelId: ch.id,
+        dropId: drop.id,
+        orderedDropIds: ch.drops.map((item) => item.id),
+      });
+      setCommentsTarget({ channelId: ch.id, dropId: drop.id });
+    },
+    [],
+  );
+
+  const handleMarkNotificationRead = useCallback((notificationId: string) => {
+    setNotifications((prev) =>
+      prev.map((n) =>
+        n.id === notificationId && !n.isRead ? { ...n, isRead: true } : n,
+      ),
+    );
+  }, []);
+
+  const handleMarkAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) =>
+      prev.some((n) => !n.isRead)
+        ? prev.map((n) => (n.isRead ? n : { ...n, isRead: true }))
+        : prev,
+    );
+    setPulseUrgencyAcknowledged(true);
+  }, []);
+
   const handleLaunchFirstLoom = useCallback(() => {
     if (!user) {
       setPendingAuthAction({ type: 'create' });
@@ -1615,6 +1659,49 @@ function LoomAppContent() {
     },
     [],
   );
+
+  const unreadPulseCount = useMemo(() => {
+    const channelById = new Map(channelsState.map((ch) => [ch.id, ch]));
+    let count = 0;
+    for (const n of notifications) {
+      if (n.isRead) continue;
+      if (n.kind === 'follow') {
+        count += 1;
+        continue;
+      }
+      const ch = n.channelId ? channelById.get(n.channelId) : undefined;
+      if (!ch) continue;
+      if (n.dropId && !ch.drops.some((d) => d.id === n.dropId)) continue;
+      count += 1;
+    }
+    return count;
+  }, [channelsState, notifications]);
+
+  const hasActiveUrgencyAlert = useMemo(() => {
+    const now = Date.now();
+    if (user && isStreakAtRisk(currentUserStreak, now)) return true;
+    for (const ch of channelsState) {
+      if (user && ch.architectHandle === user.handle && ch.pulseStatus === 'cooling') {
+        return true;
+      }
+      if (closedLoomIds.includes(ch.id)) continue;
+      const limit = getLoomLimitState(ch, now);
+      if (limit.isClosed) continue;
+      if (isFlashLoom(ch) || (limit.spotsLeft != null && limit.spotsLeft <= 3)) {
+        return true;
+      }
+    }
+    return false;
+  }, [channelsState, closedLoomIds, currentUserStreak, user]);
+
+  const hasUnreadPulse =
+    unreadPulseCount > 0 || (hasActiveUrgencyAlert && !pulseUrgencyAcknowledged);
+
+  useEffect(() => {
+    if (activeTab === 'pulse' && unreadPulseCount === 0 && !pulseUrgencyAcknowledged) {
+      setPulseUrgencyAcknowledged(true);
+    }
+  }, [activeTab, pulseUrgencyAcknowledged, unreadPulseCount]);
 
   const isOverlayOpen =
     discoverCatalogueSheet !== null ||
@@ -1699,6 +1786,33 @@ function LoomAppContent() {
         />
       </PersistentTabScene>
 
+      {/* Pulse — Unified Urgency Alerts & Social Notifications Hub (mounted permanently) */}
+      <PersistentTabScene isActive={activeTab === 'pulse'}>
+        <PulseScreen
+          insets={insets}
+          navHeight={navHeight}
+          channelsData={channelsState}
+          notifications={notifications}
+          followedCreators={effectiveFollowedCreators}
+          tunedInLoomIds={effectiveTunedInLoomIds}
+          currentUserHandle={user?.handle ?? null}
+          currentUserStreak={currentUserStreak}
+          closedLoomIds={closedLoomIds}
+          onCountdownExpire={handleCountdownExpire}
+          onStreakExpire={handleStreakExpire}
+          onStreakDrop={handleStreakDrop}
+          onCoolingDrop={handleCoolingDrop}
+          onCoolingShare={handleCoolingShare}
+          onMarkRead={handleMarkNotificationRead}
+          onMarkAllRead={handleMarkAllNotificationsRead}
+          onSelectLoom={handleOpenCtaGrid}
+          onOpenDrop={handleSelectDropFromProfile}
+          onOpenDropComments={handleOpenPulseDropComments}
+          onOpenCreatorProfile={handleOpenCreatorProfile}
+          onToggleFollow={handleRequestFollow}
+        />
+      </PersistentTabScene>
+
       {/* Pre-Seeded Architect Profile Screen (mounted permanently) */}
       <PersistentTabScene isActive={activeTab === 'profile'}>
         <ProfileScreen
@@ -1733,11 +1847,12 @@ function LoomAppContent() {
         />
       </PersistentTabScene>
 
-      {/* Zone E: Minimal Bottom Navigation Bar */}
+      {/* Zone E: Minimal Symmetric 5-Tab Bottom Navigation Bar */}
       <BottomNavBar
         insets={insets}
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
+        hasUnreadPulse={hasUnreadPulse}
       />
 
       {/* Discover "See all" 2-Column Catalogue Sub-View (zIndex 62) */}

@@ -905,3 +905,25 @@ export const StoryFramesIcon: React.FC<IconProps> = ({
     />
   </Svg>
 );
+
+/**
+ * Crisp monochrome activity/pulse waveform icon matching Home, Discover & Profile stroke weight.
+ */
+export const PulseWaveIcon: React.FC<IconProps> = ({
+  size = 21,
+  color = COLORS.white,
+  filled = false,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M3 12.5H6.8L9.6 6.2L14.2 17.8L17.1 11.5L18.4 12.5H21"
+      stroke={color}
+      strokeWidth={filled ? 2.25 : 1.9}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    {filled && (
+      <Circle cx={14.2} cy={17.8} r={1.4} fill={color} />
+    )}
+  </Svg>
+);

@@ -487,7 +487,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
   const readingTopPad = isPreview
     ? insets.top + 86
     : isCollectionViewer
-      ? insets.top + 78
+      ? Math.max(insets.top, 10) + 92
       : insets.top + 166;
   const readingBottomPad = isPreview
     ? Math.max(insets.bottom, 16) + 96
@@ -506,8 +506,9 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
   const storyTopOffset = isPreview
     ? insets.top + 84
     : isCollectionViewer
-      ? insets.top + 62
+      ? Math.max(insets.top, 10) + 74
       : insets.top + 216;
+  const storySegmentedLineTop = Math.max(insets.top, 10) + 58;
   const storyCaptionBottom = isPreview
     ? Math.max(insets.bottom, 16) + 108
     : isCollectionViewer
@@ -526,7 +527,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
   const videoStackTop = isPreview
     ? insets.top + 84
     : isCollectionViewer
-      ? insets.top + 66
+      ? Math.max(insets.top, 10) + 84
       : insets.top + 150;
   const videoStackBottom = isPreview
     ? Math.max(insets.bottom, 16) + 90
@@ -578,6 +579,10 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
           shouldSuppressTap={shouldSuppressTap}
           splashReplayKey={splashReplayKey}
           onFrameChange={onStoryFrameChange}
+          showStorySegmentedLine={isCollectionViewer}
+          segmentedLineTopOffset={
+            isCollectionViewer ? storySegmentedLineTop : undefined
+          }
         />
       )}
 

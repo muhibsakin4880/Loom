@@ -9,7 +9,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { EdgeInsets } from 'react-native-safe-area-context';
-import { CtaChannel, DropItem, FeedTab } from '../../types/loom';
+import { CtaChannel, FeedTab } from '../../types/loom';
 import { COLORS, FONTS } from '../../theme/tokens';
 import { LoomMark } from '../brand/LoomMark';
 import { GlassSurface } from '../common/GlassSurface';
@@ -25,6 +25,7 @@ import {
 import { ResolvedDropContent, resolveDropContent } from '../../utils/dropContent';
 import { triggerLightHaptic } from '../../utils/haptics';
 import { FlashCountdownPill } from '../common/UrgencySurfaces';
+import { LoomSegmentedRail } from './LoomSegmentedRail';
 
 interface TopOverlayHeaderProps {
   insets: EdgeInsets;
@@ -67,92 +68,6 @@ const FormatBadge: React.FC<{ label: ResolvedDropContent['badgeLabel'] }> = ({
     </View>
   );
 };
-
-interface LoomSegmentedRailProps {
-  drops: DropItem[];
-  activeDropIndex: number;
-  activeStoryFrameIndex: number;
-  onSelectDropIndex?: (index: number) => void;
-}
-
-const LoomSegmentedRail: React.FC<LoomSegmentedRailProps> = React.memo(
-  ({ drops, activeDropIndex, activeStoryFrameIndex, onSelectDropIndex }) => {
-    return (
-      <View
-        style={styles.progressRow}
-        pointerEvents="box-none"
-        testID="loom-segmented-rail"
-      >
-        {drops.map((dropItem, idx) => {
-          const resolved = resolveDropContent(dropItem);
-          const isStory =
-            resolved.mediaType === 'story' && resolved.storyFrames.length > 0;
-          const isCurrent = idx === activeDropIndex;
-          const isViewed = idx < activeDropIndex;
-          const dotCount = isStory
-            ? Math.max(2, Math.min(6, resolved.storyFrames.length))
-            : 0;
-          const activeDotIdx = isStory
-            ? Math.max(0, Math.min(dotCount - 1, activeStoryFrameIndex))
-            : 0;
-
-          return (
-            <Pressable
-              key={dropItem.id}
-              testID={`loom-rail-segment-${idx}`}
-              onPress={() => onSelectDropIndex?.(idx)}
-              hitSlop={{ top: 10, bottom: 10, left: 2, right: 2 }}
-              style={styles.segmentHitArea}
-              accessibilityRole="button"
-              accessibilityLabel={
-                isStory
-                  ? `Jump to story drop ${idx + 1} of ${drops.length} (${resolved.storyFrames.length} frames)`
-                  : `Jump to drop ${idx + 1} of ${drops.length}`
-              }
-            >
-              {isStory ? (
-                <View
-                  style={styles.dottedSegmentRow}
-                  testID={`loom-rail-story-dots-${idx}`}
-                >
-                  {Array.from({ length: dotCount }).map((_, dIdx) => {
-                    const isDotCompleted = isCurrent && dIdx < activeDotIdx;
-                    const isDotCurrent = isCurrent && dIdx === activeDotIdx;
-
-                    return (
-                      <View
-                        key={`${dropItem.id}-dot-${dIdx}`}
-                        testID={`loom-rail-story-dot-${idx}-${dIdx}`}
-                        style={[
-                          styles.storyDotBase,
-                          !isCurrent &&
-                            (isViewed
-                              ? styles.storyDotInactiveViewed
-                              : styles.storyDotInactiveUpcoming),
-                          isCurrent && styles.storyDotActiveBase,
-                          isDotCompleted && styles.storyDotActiveCompleted,
-                          isDotCurrent && styles.storyDotActiveCurrent,
-                        ]}
-                      />
-                    );
-                  })}
-                </View>
-              ) : (
-                <View
-                  style={[
-                    styles.segmentBar,
-                    isViewed && styles.segmentBarViewed,
-                    isCurrent && styles.segmentBarActive,
-                  ]}
-                />
-              )}
-            </Pressable>
-          );
-        })}
-      </View>
-    );
-  },
-);
 
 export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = React.memo(({
   insets,
@@ -572,67 +487,5 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(0, 0, 0, 0.65)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,
-  },
-  progressRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 12,
-  },
-  segmentHitArea: {
-    flex: 1,
-    minHeight: 12,
-    justifyContent: 'center',
-    paddingVertical: 4,
-  },
-  segmentBar: {
-    height: 3,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
-  },
-  segmentBarViewed: {
-    backgroundColor: 'rgba(255, 255, 255, 0.62)',
-  },
-  segmentBarActive: {
-    backgroundColor: COLORS.white,
-    shadowColor: COLORS.coralGlow,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.65,
-    shadowRadius: 4,
-  },
-  dottedSegmentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    height: 4,
-  },
-  storyDotBase: {
-    width: 3.5,
-    height: 3.5,
-    borderRadius: 999,
-  },
-  storyDotInactiveUpcoming: {
-    backgroundColor: 'rgba(255, 255, 255, 0.30)',
-  },
-  storyDotInactiveViewed: {
-    backgroundColor: 'rgba(255, 255, 255, 0.50)',
-  },
-  storyDotActiveBase: {
-    width: 4,
-    height: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.28)',
-  },
-  storyDotActiveCompleted: {
-    backgroundColor: COLORS.white,
-  },
-  storyDotActiveCurrent: {
-    width: 7,
-    height: 4,
-    backgroundColor: COLORS.coral,
-    shadowColor: COLORS.coral,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.85,
-    shadowRadius: 4,
   },
 });

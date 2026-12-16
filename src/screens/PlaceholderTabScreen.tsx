@@ -44,6 +44,13 @@ const TAB_DETAILS: Record<
       'Write a sharp actionable prompt, pick your seed drop format, and invite the world to reply with Photo, Reel, Status, or Story.',
     roadmapNote: 'CTA creation studio & camera capture flow will arrive in Step 2+.',
   },
+  pulse: {
+    badge: 'LIVE · PULSE',
+    title: 'Urgency & Activity Hub',
+    description:
+      'Live streak alerts, cooling Loom nudges, closing Flash windows, and social updates in one calm obsidian stream.',
+    roadmapNote: 'Served by PulseScreen.',
+  },
   profile: {
     badge: 'UPCOMING · IDENTITY',
     title: 'Your Woven Footprint',

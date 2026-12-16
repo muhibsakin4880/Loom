@@ -1,6 +1,31 @@
 export type FeedTab = 'trending' | 'fresh' | 'tuned_in';
 
-export type AppTab = 'home' | 'discover' | 'create' | 'profile';
+export type AppTab = 'home' | 'discover' | 'create' | 'pulse' | 'profile';
+
+export type PulseFilter = 'all' | 'urgent' | 'looms' | 'social';
+
+export type PulseNotificationKind =
+  | 'spark_batch'
+  | 'comment_text'
+  | 'comment_photo'
+  | 'comment_gif'
+  | 'loom_activity'
+  | 'follow';
+
+export interface PulseNotification {
+  id: string;
+  kind: PulseNotificationKind;
+  category: 'social' | 'looms';
+  bucket: 'today' | 'earlier';
+  actorHandles: string[];
+  leadLabel: string;
+  bodyLabel: string;
+  channelId?: string;
+  dropId?: string;
+  commentPreview?: string;
+  timeAgo: string;
+  isRead: boolean;
+}
 
 export type FormatRule = 'Photo' | 'Reel' | 'Text Status' | 'Story Text' | 'Mixed';
 

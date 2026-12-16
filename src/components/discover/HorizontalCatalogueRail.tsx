@@ -14,6 +14,8 @@ interface HorizontalCatalogueRailProps {
   contentContainerStyle?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
   testID?: string;
+  /** When true on Web, plain vertical mouse-wheel scrolling over the rail scrolls it horizontally. */
+  wheelScrollHorizontal?: boolean;
 }
 
 const WEB_SCROLLBAR_STYLE_ID = 'loom-discover-horizontal-rail-style';
@@ -82,6 +84,7 @@ export const HorizontalCatalogueRail: React.FC<
   contentContainerStyle,
   accessibilityLabel,
   testID,
+  wheelScrollHorizontal = false,
 }) => {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const suppressClickRef = useRef(false);
@@ -159,7 +162,12 @@ export const HorizontalCatalogueRail: React.FC<
     };
 
     const handleWheel = (e: WheelEvent) => {
-      if (e.shiftKey && Math.abs(e.deltaY) > 0) {
+      if (scrollEl.scrollWidth <= scrollEl.clientWidth) return;
+      if (
+        (e.shiftKey || wheelScrollHorizontal) &&
+        Math.abs(e.deltaY) >= Math.abs(e.deltaX) &&
+        Math.abs(e.deltaY) > 0
+      ) {
         scrollEl.scrollLeft += e.deltaY;
         e.preventDefault();
       }
@@ -187,7 +195,7 @@ export const HorizontalCatalogueRail: React.FC<
       });
       scrollEl.removeEventListener('wheel', handleWheel);
     };
-  }, []);
+  }, [wheelScrollHorizontal]);
 
   return (
     <View style={[styles.outerWrap, style]} testID={testID}>

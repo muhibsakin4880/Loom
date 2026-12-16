@@ -16,6 +16,7 @@ import { triggerLightHaptic } from '../../utils/haptics';
 interface FollowCreatorButtonProps {
   isFollowing: boolean;
   size?: 'sm' | 'md';
+  followLabel?: string;
   onPress: () => void;
   accessibilityLabel?: string;
 }
@@ -28,6 +29,7 @@ interface FollowCreatorButtonProps {
 export const FollowCreatorButton: React.FC<FollowCreatorButtonProps> = React.memo(({
   isFollowing,
   size = 'md',
+  followLabel = 'Follow',
   onPress,
   accessibilityLabel,
 }) => {
@@ -73,7 +75,7 @@ export const FollowCreatorButton: React.FC<FollowCreatorButtonProps> = React.mem
             isFollowing ? styles.followingText : styles.followText,
           ]}
         >
-          {isFollowing ? 'Following' : 'Follow'}
+          {isFollowing ? 'Following' : followLabel}
         </Text>
       </Pressable>
     </Animated.View>

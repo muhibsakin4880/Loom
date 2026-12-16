@@ -193,6 +193,20 @@ export const CTA_CHANNELS: CtaChannel[] = [
         mediaUrl:
           'https://images.unsplash.com/photo-1536440136628-849c177e76a1?auto=format&fit=crop&w=1080&q=80',
         backdropGradient: ['#231217', '#130D11', '#09090B'],
+        comments: [
+          {
+            id: 'cm-vibeyou-1',
+            authorHandle: '@tanvir',
+            authorName: 'Tanvir Ahmed',
+            authorAvatar:
+              'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=640&q=80',
+            text: 'Loop transition is way too smooth.',
+            mediaType: 'gif',
+            mediaUrl: 'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif',
+            sparksCount: 14,
+            createdAt: '12m',
+          },
+        ],
       },
       // Pre-seeded Demo Video #2: Substantive Multi-Line Status Text + Attached 16:9 Video (2:15)
       {
@@ -792,6 +806,31 @@ export const CTA_CHANNELS: CtaChannel[] = [
               'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1080&q=80',
             text: 'Quiet corner studio at 11 PM.',
             durationMs: 5000,
+          },
+        ],
+        comments: [
+          {
+            id: 'cm-wsstory-1',
+            authorHandle: '@sadia.dhaka',
+            authorName: 'Sadia Afrin',
+            authorAvatar:
+              'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=640&q=80',
+            text: 'Same exact warm lamp vibe from my desk tonight.',
+            mediaType: 'photo',
+            mediaUrl:
+              'https://images.unsplash.com/photo-1499951360447-b19be8fe80f5?auto=format&fit=crop&w=1080&q=80',
+            sparksCount: 19,
+            createdAt: '28m',
+          },
+          {
+            id: 'cm-wsstory-2',
+            authorHandle: '@omar.dev',
+            authorName: 'Omar Faruk',
+            authorAvatar:
+              'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=640&q=80',
+            text: 'Clean framing on slide 2',
+            sparksCount: 11,
+            createdAt: '1h',
           },
         ],
       },

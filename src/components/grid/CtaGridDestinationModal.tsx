@@ -50,7 +50,7 @@ import {
   getChannelDropAccess,
   getDropAccessRestrictionReason,
 } from '../../utils/dropAccess';
-import { resolveDropContent } from '../../utils/dropContent';
+import { isStoryDrop, resolveDropContent } from '../../utils/dropContent';
 import {
   getClosedPillLabel,
   getLoomLimitState,
@@ -62,8 +62,8 @@ import {
   WindowClosedPill,
 } from '../common/UrgencySurfaces';
 import { triggerLightHaptic } from '../../utils/haptics';
+import { HorizontalCatalogueRail } from '../discover/HorizontalCatalogueRail';
 
-type SortMode = 'top' | 'newest';
 type FormatFilter =
   | 'all'
   | 'photos'
@@ -165,7 +165,7 @@ const GridDropTile: React.FC<GridDropTileProps> = React.memo(
     const isReelTile = resolvedDrop.mediaType === 'reel';
     const isVideoTile = resolvedDrop.mediaType === 'video';
     const isStoryTile =
-      resolvedDrop.mediaType === 'story' && resolvedDrop.storyFrames.length > 0;
+      isStoryDrop(drop) && resolvedDrop.storyFrames.length > 0;
     const isPhotoTile = resolvedDrop.mediaType === 'photo';
     const formattedDuration = formatDurationMMSS(resolvedDrop.durationSec);
 
@@ -298,7 +298,7 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
   }) => {
     const { width } = useWindowDimensions();
 
-    const [sortMode, setSortMode] = useState<SortMode>('top');
+    const [sortByTop, setSortByTop] = useState(true);
     const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');
     const [nearMeOnly, setNearMeOnly] = useState(false);
 
@@ -321,7 +321,7 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
       if (visible && propChannel) {
         if (prevChannelIdRef.current !== propChannel.id) {
           prevChannelIdRef.current = propChannel.id;
-          setSortMode('top');
+          setSortByTop(true);
           setFormatFilter('all');
           setNearMeOnly(false);
         }
@@ -331,12 +331,12 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
       }
     }, [edgeSwipeX, propChannel, visible]);
 
-    // Auto-switch to Newest and scroll to top right after publishing a new Drop inside Grid
+    // Show the newly published Drop at the top right after publishing inside Grid
     useEffect(() => {
       if (newDropPulse !== prevPulseRef.current) {
         prevPulseRef.current = newDropPulse;
         if (visible) {
-          setSortMode('newest');
+          setSortByTop(false);
           setFormatFilter('all');
           setNearMeOnly(false);
           requestAnimationFrame(() => {
@@ -354,7 +354,7 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
         duration: 180,
         easing: Easing.out(Easing.quad),
       });
-    }, [formatFilter, gridContentOpacity, nearMeOnly, sortMode, visible]);
+    }, [formatFilter, gridContentOpacity, nearMeOnly, sortByTop, visible]);
 
     // iOS left-edge swipe right gesture to dismiss back to Home Feed
     const edgeSwipeGesture = Gesture.Pan()
@@ -390,12 +390,15 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
 
       if (formatFilter !== 'all') {
         list = list.filter((d) => {
+          // Story Drops are recognised by media type OR by their frame list, so
+          // they can never be silently dropped from the Stories tab.
+          if (formatFilter === 'stories') return isStoryDrop(d);
+          if (isStoryDrop(d)) return false;
           const res = resolveDropContent(d);
           if (formatFilter === 'photos') return res.mediaType === 'photo';
           if (formatFilter === 'videos') return res.mediaType === 'video';
           if (formatFilter === 'reels') return res.mediaType === 'reel';
-          if (formatFilter === 'stories') return res.mediaType === 'story';
-          return !res.mediaType || (res.mediaType !== 'story' && Boolean(res.bodyText));
+          return !res.mediaType || Boolean(res.bodyText);
         });
       }
 
@@ -403,7 +406,7 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
         list = list.filter((d) => d.author.city.toLowerCase().includes('dhaka'));
       }
 
-      if (sortMode === 'top') {
+      if (sortByTop) {
         list.sort((a, b) => {
           const sparksA = a.sparks + (sparkedMap[a.id] ? 1 : 0);
           const sparksB = b.sparks + (sparkedMap[b.id] ? 1 : 0);
@@ -412,7 +415,7 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
       }
 
       return list;
-    }, [channel, formatFilter, nearMeOnly, sortMode, sparkedMap]);
+    }, [channel, formatFilter, nearMeOnly, sortByTop, sparkedMap]);
 
     const activeFormatMeta =
       formatFilter === 'all' ? null : FORMAT_FILTER_META[formatFilter];
@@ -649,54 +652,33 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
           )}
 
           {/* B. Sticky Sort & Filter Pill Bar */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
+          <HorizontalCatalogueRail
+            testID="collection-filter-rail"
+            wheelScrollHorizontal
             contentContainerStyle={styles.filterStrip}
+            accessibilityLabel="Filter drops in this Loom"
           >
             <Pressable
               onPress={() => {
                 triggerLightHaptic();
-                setSortMode('top');
+                setSortByTop((v) => !v);
               }}
               style={({ pressed }) => [
                 styles.filterPill,
-                sortMode === 'top' && styles.filterPillActive,
+                sortByTop && styles.filterPillActive,
                 pressed && styles.pressedSoft,
               ]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: sortMode === 'top' }}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: sortByTop }}
             >
               <Text
                 style={[
                   styles.filterPillText,
-                  sortMode === 'top' && styles.filterPillTextActive,
+                  sortByTop && styles.filterPillTextActive,
                 ]}
+                numberOfLines={1}
               >
                 🔥 Top Sparked
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                triggerLightHaptic();
-                setSortMode('newest');
-              }}
-              style={({ pressed }) => [
-                styles.filterPill,
-                sortMode === 'newest' && styles.filterPillActive,
-                pressed && styles.pressedSoft,
-              ]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: sortMode === 'newest' }}
-            >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  sortMode === 'newest' && styles.filterPillTextActive,
-                ]}
-              >
-                ⚡ Newest
               </Text>
             </Pressable>
 
@@ -722,6 +704,7 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
                       styles.filterPillText,
                       isSelected && styles.filterPillTextActive,
                     ]}
+                    numberOfLines={1}
                   >
                     {opt.label}
                   </Text>
@@ -747,11 +730,12 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
                   styles.filterPillText,
                   nearMeOnly && styles.filterPillTextActive,
                 ]}
+                numberOfLines={1}
               >
                 📍 Near Me / Dhaka
               </Text>
             </Pressable>
-          </ScrollView>
+          </HorizontalCatalogueRail>
         </View>
 
         {/* C. 2-Column Responsive Visual Grid */}
@@ -824,10 +808,13 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
                   tileWidth={tileWidth}
                   isSparked={Boolean(sparkedMap[drop.id])}
                   onPress={(targetDrop) =>
+                    // Use the live Loom drop order (same as the Home Feed) so the
+                    // Collection Viewer opens at this exact Story with full swipe
+                    // navigation — never a filtered/stale subset.
                     onOpenDrop(
                       channel,
                       targetDrop,
-                      displayedDrops.map((item) => item.id),
+                      channel.drops.map((item) => item.id),
                     )
                   }
                 />
@@ -994,10 +981,15 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
           </View>
         </View>
 
-        {/* iOS Left-Edge Swipe Dismiss Strip (isolated from scroll views) */}
+        {/* iOS Left-Edge Swipe Dismiss Strip (isolated below sticky filter bar) */}
         {Platform.OS !== 'web' && (
           <GestureDetector gesture={edgeSwipeGesture}>
-            <View style={styles.edgeDismissStrip} />
+            <View
+              style={[
+                styles.edgeDismissStrip,
+                { top: Math.max(insets.top, 10) + 224 },
+              ]}
+            />
           </GestureDetector>
         )}
             </Animated.View>
@@ -1158,11 +1150,17 @@ const styles = StyleSheet.create({
     color: COLORS.zincMuted,
   },
   filterStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 14,
+    // Extra trailing room keeps the Stories / Text / Near Me pills fully reachable
+    // on narrow screens instead of clipping at the scroll view's right edge.
+    paddingRight: 24,
     paddingTop: 12,
     gap: 8,
   },
   filterPill: {
+    flexShrink: 0,
     minHeight: 36,
     paddingHorizontal: 14,
     borderRadius: 18,

@@ -52,6 +52,13 @@ export const DropThumbnailContent: React.FC<DropThumbnailContentProps> = React.m
 
   const mediaType = resolved?.mediaType ?? null;
   const isStory = mediaType === 'story' && (resolved?.storyFrames.length ?? 0) > 0;
+  // Story Drops resolve to their own layout. Keep their cover handling separate
+  // from generic text Drops so a text-cover Story never renders as a blank tile.
+  const isStorySequence = resolved?.layout === 'story_sequence';
+  const storyCoverFrame = isStorySequence ? resolved?.storyFrames[0] : undefined;
+  const storyCoverUrl =
+    storyCoverFrame?.kind === 'photo' ? storyCoverFrame.mediaUrl : undefined;
+  const isStoryTextCover = isStorySequence && !storyCoverUrl;
   const isTextOnly = !mediaType || !mediaUrl;
   const durationLabel = formatDurationMMSS(resolved?.durationSec ?? 10);
   const hasImage = Boolean(mediaType && mediaUrl && !imageFailed);
@@ -194,7 +201,12 @@ export const DropThumbnailContent: React.FC<DropThumbnailContentProps> = React.m
 
   // 'grid' variant (CTA Grid Destination tiles, Discover cards, & Profile My Drops tiles)
   return (
-    <View style={[styles.fill, isTextOnly && styles.gridObsidianBase]}>
+    <View
+      style={[
+        styles.fill,
+        (isTextOnly || isStorySequence) && styles.gridObsidianBase,
+      ]}
+    >
       {!isTextOnly && (
         <LinearGradient colors={gradientColors} style={StyleSheet.absoluteFill} />
       )}
@@ -208,16 +220,27 @@ export const DropThumbnailContent: React.FC<DropThumbnailContentProps> = React.m
         />
       )}
 
-      {mediaType === 'photo' && !hasImage && (
-        <View style={styles.gridFallbackWrap}>
-          <View style={styles.gridFallbackRing}>
-            <CameraIcon size={18} color={COLORS.zincLight} />
+      {(mediaType === 'photo' ||
+        (isStorySequence && Boolean(storyCoverUrl))) &&
+        !hasImage && (
+          <View style={styles.gridFallbackWrap}>
+            <View style={styles.gridFallbackRing}>
+              <CameraIcon size={18} color={COLORS.zincLight} />
+            </View>
           </View>
+        )}
+
+      {/* Dedicated Deep Obsidian editorial preview for text-cover Story Drops */}
+      {isStoryTextCover && (
+        <View style={styles.gridStoryTextWrap}>
+          <Text style={styles.gridStoryText} numberOfLines={4}>
+            {resolved?.bodyText?.trim() || fallbackTitle || ''}
+          </Text>
         </View>
       )}
 
       {/* Clean Frameless Dark Obsidian Text Tile (NO red bar, NO card-in-card box) */}
-      {isTextOnly && (
+      {isTextOnly && !isStorySequence && (
         <View style={styles.gridTextWrap}>
           {resolved?.title && (
             <Text style={styles.gridNaturalTitle} numberOfLines={2}>
@@ -411,6 +434,27 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 17.5,
     color: 'rgba(255, 255, 255, 0.86)',
+  },
+  gridStoryTextWrap: {
+    position: 'absolute',
+    top: 44,
+    left: 11,
+    right: 11,
+    bottom: 70,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    backgroundColor: 'rgba(20, 20, 24, 0.82)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  gridStoryText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 12.5,
+    lineHeight: 18,
+    textAlign: 'center',
+    color: COLORS.white,
   },
   gridNoteBadge: {
     position: 'absolute',

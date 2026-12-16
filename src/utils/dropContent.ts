@@ -6,6 +6,19 @@ export type DropContentLayout =
   | 'text_with_media'
   | 'story_sequence';
 
+/**
+ * Single source of truth for Story detection. A Drop is a Story when it
+ * declares the `story` media type OR carries a non-empty `storyFrames` array
+ * (legacy / locally composed Drops may omit one of the two signals).
+ */
+export function isStoryDrop(drop: DropItem): boolean {
+  return (
+    drop.kind === 'story' ||
+    drop.mediaType === 'story' ||
+    (Array.isArray(drop.storyFrames) && drop.storyFrames.length > 0)
+  );
+}
+
 export interface ResolvedDropContent {
   layout: DropContentLayout;
   mediaType: 'photo' | 'video' | 'reel' | 'story' | null;
@@ -91,8 +104,12 @@ export function estimateTextLines(
  * used identically across Home Feed, Collection Viewer, Reading Sheet, and Grids.
  */
 export function resolveDropContent(drop: DropItem): ResolvedDropContent {
-  const mediaType: 'photo' | 'video' | 'reel' | 'story' | null =
-    drop.mediaType !== undefined
+  const storyFrames = drop.storyFrames ?? [];
+  const storySequence = isStoryDrop(drop) && storyFrames.length > 0;
+
+  const mediaType: 'photo' | 'video' | 'reel' | 'story' | null = storySequence
+    ? 'story'
+    : drop.mediaType !== undefined
       ? drop.mediaType
       : drop.kind === 'story'
         ? 'story'
@@ -104,9 +121,7 @@ export function resolveDropContent(drop: DropItem): ResolvedDropContent {
               ? 'photo'
               : null;
 
-  const storyFrames = drop.storyFrames ?? [];
-
-  if (mediaType === 'story' && storyFrames.length > 0) {
+  if (storySequence) {
     const coverFrame = storyFrames[0];
     const coverMediaUrl =
       coverFrame.kind === 'photo' ? coverFrame.mediaUrl : undefined;

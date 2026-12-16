@@ -211,9 +211,11 @@ export const ProfileDropViewerModal: React.FC<
   }, []);
 
   const activeDrop = entry?.drops[activeIndex] ?? entry?.drops[0] ?? null;
-  const isActiveDropVideo = activeDrop
-    ? resolveDropContent(activeDrop).mediaType === 'video'
-    : false;
+  const resolvedActiveDrop = activeDrop ? resolveDropContent(activeDrop) : null;
+  const isActiveDropVideo = resolvedActiveDrop?.mediaType === 'video';
+  const isActiveDropStory =
+    resolvedActiveDrop?.mediaType === 'story' &&
+    resolvedActiveDrop.storyFrames.length > 0;
   const isOwnDrop = Boolean(
     activeDrop && currentUserHandle && activeDrop.author.handle === currentUserHandle,
   );
@@ -354,7 +356,7 @@ export const ProfileDropViewerModal: React.FC<
           }}
         />
 
-        {/* Minimal Collection Header — no Home tabs, no segment lines */}
+        {/* Minimal Collection Header — Story segmented line lives inside StoryDropPlayer */}
         <View
           style={[
             styles.topChrome,
@@ -364,12 +366,12 @@ export const ProfileDropViewerModal: React.FC<
         >
           <LinearGradient
             colors={[
-              'rgba(9, 9, 11, 0.86)',
-              'rgba(9, 9, 11, 0.44)',
+              'rgba(9, 9, 11, 0.80)',
+              'rgba(9, 9, 11, 0.22)',
               'rgba(9, 9, 11, 0)',
             ]}
-            locations={[0, 0.6, 1]}
-            style={[styles.topScrim, { height: insets.top + 118 }]}
+            locations={[0, 0.58, 1]}
+            style={[styles.topScrim, { height: Math.max(insets.top, 10) + 78 }]}
             pointerEvents="none"
           />
 
@@ -426,7 +428,13 @@ export const ProfileDropViewerModal: React.FC<
           </View>
 
           {(channel.isFlash || channel.maxDrops != null) && (
-            <View style={styles.viewerCountdownSlot}>
+            <View
+              style={[
+                styles.viewerCountdownSlot,
+                isActiveDropStory && styles.viewerCountdownSlotStory,
+              ]}
+              pointerEvents="none"
+            >
               <FlashCountdownPill
                 channel={channel}
                 compact
@@ -878,8 +886,11 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.10)',
   },
   viewerCountdownSlot: {
-    alignItems: 'center',
-    marginTop: 9,
+    alignItems: 'flex-start',
+    marginTop: 10,
+  },
+  viewerCountdownSlotStory: {
+    marginTop: 24,
   },
   liveDot: {
     width: 6,

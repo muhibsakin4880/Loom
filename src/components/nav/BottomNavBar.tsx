@@ -8,12 +8,15 @@ import {
   HomeIcon,
   PlusIcon,
   ProfileIcon,
+  PulseWaveIcon,
 } from '../icons/LoomIcons';
 
 interface BottomNavBarProps {
   insets: EdgeInsets;
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
+  /** Subtle 6px coral dot on the Pulse icon (never a loud numeric badge). */
+  hasUnreadPulse?: boolean;
 }
 
 export function getBottomNavHeight(insets: EdgeInsets): number {
@@ -24,6 +27,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = React.memo(({
   insets,
   activeTab,
   onSelectTab,
+  hasUnreadPulse = false,
 }) => {
   const paddingBottom = Math.max(insets.bottom, 10);
 
@@ -107,6 +111,43 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = React.memo(({
           </Text>
         </Pressable>
 
+        {/* Pulse (Urgency Alerts & Social Notifications Hub) */}
+        <Pressable
+          testID="bottom-nav-pulse"
+          onPress={() => onSelectTab('pulse')}
+          style={styles.navItem}
+          accessibilityRole="tab"
+          accessibilityLabel={
+            hasUnreadPulse ? 'Pulse, unread activity' : 'Pulse'
+          }
+          accessibilityState={{ selected: activeTab === 'pulse' }}
+        >
+          <View style={styles.iconSlot}>
+            <PulseWaveIcon
+              size={21}
+              color={activeTab === 'pulse' ? COLORS.white : COLORS.zincMuted}
+              filled={activeTab === 'pulse'}
+            />
+            {hasUnreadPulse && (
+              <View
+                testID="bottom-nav-pulse-dot"
+                style={styles.unreadDot}
+                pointerEvents="none"
+              />
+            )}
+          </View>
+          <Text
+            style={[
+              styles.navLabel,
+              activeTab === 'pulse' && styles.navLabelActive,
+            ]}
+            numberOfLines={1}
+          >
+            Pulse
+          </Text>
+          {activeTab === 'pulse' && <View style={styles.activeDot} />}
+        </Pressable>
+
         {/* Profile */}
         <Pressable
           onPress={() => onSelectTab('profile')}
@@ -151,14 +192,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
   },
   navItem: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
     height: '100%',
     position: 'relative',
+  },
+  iconSlot: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unreadDot: {
+    position: 'absolute',
+    top: -1,
+    right: -3,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COLORS.coral,
+    borderWidth: 1,
+    borderColor: '#0B0B0F',
   },
   navLabel: {
     marginTop: 3,
