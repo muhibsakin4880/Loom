@@ -16,12 +16,15 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { COLORS, FONTS } from '../../theme/tokens';
+import { PlusIcon } from '../icons/LoomIcons';
 
 interface HeroCtaDockProps {
   navHeight: number;
   actionLabel: string;
   momentumText: string;
   onPress: () => void;
+  /** Optional 1-tap Quick Drop `+` slot (hidden automatically when `isArchive` is true). */
+  onQuickDrop?: () => void;
   /** Archived Loom: frosted obsidian glass, still fully tappable to browse. */
   isArchive?: boolean;
 }
@@ -31,10 +34,12 @@ export const HeroCtaDock: React.FC<HeroCtaDockProps> = React.memo(({
   actionLabel,
   momentumText,
   onPress,
+  onQuickDrop,
   isArchive = false,
 }) => {
   const { width } = useViewportDimensions();
   const pressScale = useSharedValue(1);
+  const quickDropScale = useSharedValue(1);
   const haloOpacity = useSharedValue(0.35);
   const haloScale = useSharedValue(1);
 
@@ -62,6 +67,10 @@ export const HeroCtaDock: React.FC<HeroCtaDockProps> = React.memo(({
     transform: [{ scale: pressScale.value }],
   }));
 
+  const quickDropScaleStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: quickDropScale.value }],
+  }));
+
   const breathingBorderStyle = useAnimatedStyle(() => ({
     opacity: haloOpacity.value,
     transform: [{ scale: haloScale.value }],
@@ -75,19 +84,39 @@ export const HeroCtaDock: React.FC<HeroCtaDockProps> = React.memo(({
     pressScale.value = withSpring(1, { damping: 14, stiffness: 280 });
   };
 
+  const handleQuickDropPressIn = () => {
+    quickDropScale.value = withSpring(0.94, { damping: 16, stiffness: 380 });
+  };
+
+  const handleQuickDropPressOut = () => {
+    quickDropScale.value = withSpring(1, { damping: 14, stiffness: 280 });
+  };
+
+  const showQuickDropSlot = !isArchive && Boolean(onQuickDrop);
   const isCompactWidth = width < 375;
-  const isLongLabel = actionLabel.length > 34;
-  const isVeryLongLabel = actionLabel.length > 40;
+  const isMediumLabel = showQuickDropSlot && width < 430 && actionLabel.length > 24;
+  const isLongLabel = actionLabel.length > (showQuickDropSlot && width < 430 ? 30 : 34);
+  const isVeryLongLabel = actionLabel.length > (showQuickDropSlot && width < 430 ? 36 : 40);
   const dynamicFontSize = isVeryLongLabel
     ? isCompactWidth
       ? 11
-      : 12
+      : 11.5
     : isLongLabel
       ? isCompactWidth
-        ? 12
-        : 13
-      : 14;
-  const dynamicLetterSpacing = isVeryLongLabel ? 0.15 : isLongLabel ? 0.25 : 0.45;
+        ? 11.5
+        : 12.5
+      : isMediumLabel
+        ? isCompactWidth
+          ? 12
+          : 13
+        : 14;
+  const dynamicLetterSpacing = isVeryLongLabel
+    ? 0.12
+    : isLongLabel
+      ? 0.22
+      : isMediumLabel
+        ? 0.3
+        : 0.45;
 
   return (
     <View
@@ -96,6 +125,7 @@ export const HeroCtaDock: React.FC<HeroCtaDockProps> = React.memo(({
     >
       {isArchive ? (
         <Pressable
+          testID="hero-cta-archive-btn"
           onPress={onPress}
           style={styles.pressableFull}
           accessibilityRole="button"
@@ -112,43 +142,65 @@ export const HeroCtaDock: React.FC<HeroCtaDockProps> = React.memo(({
           </View>
         </Pressable>
       ) : (
-        <Pressable
-          onPress={onPress}
-          onPressIn={handlePressIn}
-          onPressOut={handlePressOut}
-          style={styles.pressableFull}
-          accessibilityRole="button"
-          accessibilityLabel={actionLabel}
-        >
-          <Animated.View style={[styles.buttonOuter, buttonScaleStyle]}>
-            {/* Subtle breathing pulse border */}
-            <Animated.View
-              style={[styles.pulseBorder, breathingBorderStyle]}
-              pointerEvents="none"
-            />
+        <View style={styles.ctaRow} pointerEvents="box-none">
+          <Pressable
+            testID="hero-cta-title-btn"
+            onPress={onPress}
+            onPressIn={handlePressIn}
+            onPressOut={handlePressOut}
+            style={styles.pressableFlex}
+            accessibilityRole="button"
+            accessibilityLabel={actionLabel}
+          >
+            <Animated.View style={[styles.buttonOuter, buttonScaleStyle]}>
+              {/* Subtle breathing pulse border */}
+              <Animated.View
+                style={[styles.pulseBorder, breathingBorderStyle]}
+                pointerEvents="none"
+              />
 
-            <View
-              style={[
-                styles.pillButton,
-                isLongLabel && styles.pillButtonCompactPad,
-              ]}
-            >
-              <Text
+              <View
                 style={[
-                  styles.pillLabel,
-                  {
-                    fontSize: dynamicFontSize,
-                    letterSpacing: dynamicLetterSpacing,
-                  },
+                  styles.pillButton,
+                  (isMediumLabel || isLongLabel) && styles.pillButtonCompactPad,
                 ]}
-                numberOfLines={1}
-                ellipsizeMode="tail"
               >
-                {actionLabel}
-              </Text>
-            </View>
-          </Animated.View>
-        </Pressable>
+                <Text
+                  style={[
+                    styles.pillLabel,
+                    {
+                      fontSize: dynamicFontSize,
+                      letterSpacing: dynamicLetterSpacing,
+                    },
+                  ]}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
+                  {actionLabel}
+                </Text>
+              </View>
+            </Animated.View>
+          </Pressable>
+
+          {showQuickDropSlot && onQuickDrop && (
+            <Pressable
+              testID="hero-cta-quick-drop-btn"
+              onPress={onQuickDrop}
+              onPressIn={handleQuickDropPressIn}
+              onPressOut={handleQuickDropPressOut}
+              style={({ pressed }) => [
+                styles.quickDropPressable,
+                pressed && styles.quickDropPressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Quick Drop into this Loom"
+            >
+              <Animated.View style={[styles.quickDropSlot, quickDropScaleStyle]}>
+                <PlusIcon size={23} color={COLORS.white} strokeWidth={2.5} />
+              </Animated.View>
+            </Pressable>
+          )}
+        </View>
       )}
 
       {/* Live Momentum Micro-Line */}
@@ -169,14 +221,44 @@ const styles = StyleSheet.create({
     zIndex: 25,
     alignItems: 'center',
   },
+  ctaRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   pressableFull: {
     width: '100%',
     alignSelf: 'stretch',
   },
+  pressableFlex: {
+    flex: 1,
+    minWidth: 0,
+  },
   buttonOuter: {
     width: '100%',
-    minWidth: '100%',
     position: 'relative',
+  },
+  quickDropPressable: {
+    flexShrink: 0,
+  },
+  quickDropPressed: {
+    opacity: 0.88,
+  },
+  quickDropSlot: {
+    width: 52,
+    height: 52,
+    borderRadius: 999,
+    backgroundColor: COLORS.coral,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: COLORS.coral,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.36,
+    shadowRadius: 12,
+    elevation: 8,
   },
   pulseBorder: {
     position: 'absolute',

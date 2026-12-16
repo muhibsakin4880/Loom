@@ -75,6 +75,7 @@ interface HomeFeedScreenProps {
   channelFocusSignal: ChannelFocusSignal | null;
   onRequestSpark: (channel: CtaChannel, dropId: string) => void;
   onRequestDrop: (channel: CtaChannel) => void;
+  onRequestQuickDrop?: (channel: CtaChannel) => void;
   onToggleTuneIn: (channel: CtaChannel) => void;
   onQuickFollowCreator: (creatorHandle: string) => void;
   onOpenCreatorProfile: (creatorHandle: string) => void;
@@ -472,6 +473,7 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
   channelFocusSignal,
   onRequestSpark,
   onRequestDrop,
+  onRequestQuickDrop,
   onToggleTuneIn,
   onQuickFollowCreator,
   onOpenCreatorProfile,
@@ -1266,6 +1268,12 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
     activeLimitState?.isClosed === true ||
     (activeChannel ? closedLoomIds?.includes(activeChannel.id) === true : false);
 
+  const handleQuickDropHeroAction = useCallback(() => {
+    if (!activeChannel || isActiveWindowClosed) return;
+    triggerLightHaptic();
+    onRequestQuickDrop?.(activeChannel);
+  }, [activeChannel, isActiveWindowClosed, onRequestQuickDrop]);
+
   // Pure Loom title only — no counts or status text inside the primary CTA.
   const heroActionLabel = activeChannel?.title ?? '';
   const heroMomentumText = activeLimitState?.isTimeExpired
@@ -1453,6 +1461,11 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
             actionLabel={heroActionLabel}
             momentumText={heroMomentumText}
             onPress={handleOpenHeroAction}
+            onQuickDrop={
+              onRequestQuickDrop && !isActiveWindowClosed
+                ? handleQuickDropHeroAction
+                : undefined
+            }
             isArchive={isActiveWindowClosed}
           />
         )}

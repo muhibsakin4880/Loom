@@ -1064,8 +1064,7 @@ function LoomAppContent() {
 
       showToast(
         {
-          message:
-            urgencyToast || `Live! Your drop joined ${targetChannel.title}`,
+          message: urgencyToast || `Dropped into ${targetChannel.title}`,
           actionLabel: 'Share',
           onAction: shareNewDrop,
         },
@@ -1742,6 +1741,7 @@ function LoomAppContent() {
           channelFocusSignal={channelFocusSignal}
           onRequestSpark={handleRequestSpark}
           onRequestDrop={handleOpenCtaGrid}
+          onRequestQuickDrop={handleRequestDrop}
           onToggleTuneIn={handleRequestTuneIn}
           onQuickFollowCreator={handleRequestFollow}
           onOpenCreatorProfile={handleOpenCreatorProfile}
