@@ -4,8 +4,8 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from 'react-native';
+import { useViewportDimensions } from '../../utils/webLayout';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -33,7 +33,7 @@ export const HeroCtaDock: React.FC<HeroCtaDockProps> = React.memo(({
   onPress,
   isArchive = false,
 }) => {
-  const { width } = useWindowDimensions();
+  const { width } = useViewportDimensions();
   const pressScale = useSharedValue(1);
   const haloOpacity = useSharedValue(0.35);
   const haloScale = useSharedValue(1);

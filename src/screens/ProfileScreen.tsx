@@ -5,8 +5,8 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from 'react-native';
+import { useViewportDimensions } from '../utils/webLayout';
 import Animated, {
   Easing,
   FadeIn,
@@ -124,7 +124,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = React.memo(({
   onLaunchFirstLoom,
   onExploreTrending,
 }) => {
-  const { width } = useWindowDimensions();
+  const { width } = useViewportDimensions();
   const [activeSegment, setActiveSegment] = useState<ProfileSegment>('looms');
 
   const segmentWidth = Math.floor((width - 32 - 6) / 3);

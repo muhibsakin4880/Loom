@@ -15,9 +15,9 @@ import {
   Text,
   View,
   ViewStyle,
-  useWindowDimensions,
   FlatList,
 } from 'react-native';
+import { useViewportDimensions } from '../utils/webLayout';
 import * as Clipboard from 'expo-clipboard';
 import Animated, {
   Easing,
@@ -482,7 +482,7 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
   onOpenFullscreenVideo,
   onShowToast,
 }) => {
-  const { width: winWidth, height: winHeight } = useWindowDimensions();
+  const { width: winWidth, height: winHeight } = useViewportDimensions();
   const [measuredViewport, setMeasuredViewport] = useState<{
     width: number;
     height: number;

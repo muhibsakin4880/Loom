@@ -5,8 +5,8 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from 'react-native';
+import { useViewportDimensions } from '../../utils/webLayout';
 import Animated, {
   FadeIn,
   useAnimatedStyle,
@@ -88,7 +88,7 @@ export const CreatorProfileModal: React.FC<CreatorProfileModalProps> =
     onOpenMediaPreview,
     onOpenComments,
   }) => {
-    const { width, height } = useWindowDimensions();
+    const { width, height } = useViewportDimensions();
     const [activeSegment, setActiveSegment] = useState<CreatorSegment>('looms');
     const [viewerTarget, setViewerTarget] = useState<{
       channelId: string;

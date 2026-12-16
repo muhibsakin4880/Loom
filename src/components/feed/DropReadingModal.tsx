@@ -6,8 +6,8 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from 'react-native';
+import { useViewportDimensions } from '../../utils/webLayout';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -77,7 +77,7 @@ export const DropReadingModal: React.FC<DropReadingModalProps> = React.memo(({
   onOpenFullscreenVideo,
   videoSyncSignal = null,
 }) => {
-  const { width } = useWindowDimensions();
+  const { width } = useViewportDimensions();
   const [imageFailed, setImageFailed] = useState(false);
 
   const cachedEntryRef = useRef<{ channel: CtaChannel; drop: DropItem } | null>(

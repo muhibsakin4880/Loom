@@ -6,8 +6,8 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from 'react-native';
+import { useViewportDimensions } from '../../utils/webLayout';
 import { LinearGradient } from 'expo-linear-gradient';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import { DropItem } from '../../types/loom';
@@ -55,7 +55,7 @@ export const FullscreenVideoModal: React.FC<FullscreenVideoModalProps> =
     onToggleMute,
     onCloseSync,
   }) => {
-    const { width, height } = useWindowDimensions();
+    const { width, height } = useViewportDimensions();
 
     const cachedSessionRef = useRef<FullscreenVideoSession | null>(null);
     if (propSession) cachedSessionRef.current = propSession;

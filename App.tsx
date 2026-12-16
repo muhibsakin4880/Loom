@@ -4,6 +4,7 @@ import {
   Easing,
   Platform,
   StyleSheet,
+  useWindowDimensions,
   View,
   ViewStyle,
 } from 'react-native';
@@ -25,6 +26,7 @@ import {
   useFonts,
 } from '@expo-google-fonts/plus-jakarta-sans';
 import { COLORS } from './src/theme/tokens';
+import { MOBILE_SHELL_MAX_WIDTH } from './src/utils/webLayout';
 import {
   CTA_CHANNELS,
   DEFAULT_SIGNED_IN_USER,
@@ -109,15 +111,6 @@ const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 const WEB_TAB_GPU: ViewStyle | undefined =
   Platform.OS === 'web'
     ? ({ willChange: 'opacity', backfaceVisibility: 'hidden' } as unknown as ViewStyle)
-    : undefined;
-
-const WEB_ROOT_VIEWPORT: ViewStyle | undefined =
-  Platform.OS === 'web'
-    ? ({
-        height: '100dvh',
-        overflow: 'hidden',
-        position: 'relative',
-      } as unknown as ViewStyle)
     : undefined;
 
 /**
@@ -1723,7 +1716,7 @@ function LoomAppContent() {
     isSettingsOpen;
 
   return (
-    <View style={[styles.container, WEB_ROOT_VIEWPORT]}>
+    <View style={styles.fill}>
       <StatusBar style="light" />
 
       {/* Root Tabs stay permanently mounted for zero-jank 120ms switches & preserved scroll state */}
@@ -2235,6 +2228,7 @@ function LoomAppContent() {
 }
 
 export default function App() {
+  const { width: windowWidth } = useWindowDimensions();
   const [fontsLoaded, fontError] = useFonts({
     PlusJakartaSans_400Regular,
     PlusJakartaSans_500Medium,
@@ -2265,12 +2259,37 @@ export default function App() {
     return <View style={styles.bootObsidian} />;
   }
 
+  // Native keeps the exact original view hierarchy — no web shell wrappers.
+  if (Platform.OS !== 'web') {
+    return (
+      <GestureHandlerRootView style={styles.container}>
+        <SafeAreaProvider>
+          <LoomAppContent />
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
+    );
+  }
+
+  // Web: full-viewport ambient backdrop with a centered, phone-sized shell.
+  // Every absolutely positioned screen, tab bar, overlay and sheet resolves
+  // against this single positioned container, so nothing can span the monitor.
+  const isCompactViewport = windowWidth <= MOBILE_SHELL_MAX_WIDTH;
+
   return (
-    <GestureHandlerRootView style={[styles.container, WEB_ROOT_VIEWPORT]}>
-      <SafeAreaProvider>
-        <LoomAppContent />
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <View style={styles.webViewport}>
+      <View
+        style={[
+          styles.webShell,
+          !isCompactViewport && styles.webShellFramed,
+        ]}
+      >
+        <GestureHandlerRootView style={styles.fill}>
+          <SafeAreaProvider>
+            <LoomAppContent />
+          </SafeAreaProvider>
+        </GestureHandlerRootView>
+      </View>
+    </View>
   );
 }
 
@@ -2284,4 +2303,40 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.obsidian,
     overflow: 'hidden',
   },
+  /** Fills whatever positioned parent it lives in (native root / web shell). */
+  fill: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+  },
+  /* ---- Web-only mobile viewport shell ---------------------------------- */
+  webViewport: {
+    flex: 1,
+    width: '100%',
+    height: '100dvh',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#000000',
+    overflow: 'hidden',
+  } as ViewStyle,
+  webShell: {
+    width: '100%',
+    maxWidth: MOBILE_SHELL_MAX_WIDTH,
+    height: '100%',
+    alignSelf: 'center',
+    backgroundColor: COLORS.obsidian,
+    overflow: 'hidden',
+    position: 'relative',
+  } as ViewStyle,
+  /** Desktop only (>= 430px): clean frame + soft elevation, never on mobile. */
+  webShellFramed: {
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder,
+    borderRadius: 28,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.6,
+    shadowRadius: 32,
+    elevation: 12,
+  } as ViewStyle,
 });

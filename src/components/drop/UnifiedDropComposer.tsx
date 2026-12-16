@@ -11,8 +11,8 @@ import {
   Text,
   TextInput,
   View,
-  useWindowDimensions,
 } from 'react-native';
+import { useViewportDimensions } from '../../utils/webLayout';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle } from 'react-native-svg';
 import Animated, {
@@ -131,7 +131,7 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
   onBack,
   onClose,
 }) => {
-  const { width, height } = useWindowDimensions();
+  const { width, height } = useViewportDimensions();
 
   const [showTitleInput, setShowTitleInput] = useState(false);
   const [titleInput, setTitleInput] = useState('');
@@ -488,6 +488,9 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
 
   const handlePickStoryPhoto = useCallback(async () => {
     triggerLightHaptic();
+    // Web has no native image library — the inline quick-pick gallery is the
+    // fallback. Native picker behavior is left completely unchanged.
+    if (Platform.OS === 'web') return;
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,

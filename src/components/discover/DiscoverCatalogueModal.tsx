@@ -5,9 +5,9 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
 } from 'react-native';
+import { useViewportDimensions } from '../../utils/webLayout';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import { DiscoverCreatorItem } from '../../data/creatorProfiles';
 import { CtaChannel } from '../../types/loom';
@@ -63,7 +63,7 @@ export const DiscoverCatalogueModal: React.FC<DiscoverCatalogueModalProps> =
       onRemoveCreator,
       onRemoveLoom,
     }) => {
-      const { width } = useWindowDimensions();
+      const { width } = useViewportDimensions();
       const cachedPayloadRef = useRef<DiscoverCatalogueModalPayload | null>(null);
       if (payload) {
         cachedPayloadRef.current = payload;

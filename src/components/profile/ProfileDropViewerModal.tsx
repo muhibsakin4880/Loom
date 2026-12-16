@@ -13,8 +13,8 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from 'react-native';
+import { useViewportDimensions } from '../../utils/webLayout';
 import { LinearGradient } from 'expo-linear-gradient';
 import { EdgeInsets } from 'react-native-safe-area-context';
 import {
@@ -133,7 +133,7 @@ export const ProfileDropViewerModal: React.FC<
   onOpenFullscreenVideo,
   videoSyncSignal = null,
 }) => {
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useViewportDimensions();
   const [viewportHeight, setViewportHeight] = useState(windowHeight);
   const [activeIndex, setActiveIndex] = useState(propEntry?.initialIndex ?? 0);
   const [menuOpen, setMenuOpen] = useState(false);

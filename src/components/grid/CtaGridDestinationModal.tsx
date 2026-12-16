@@ -6,8 +6,8 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from 'react-native';
+import { useViewportDimensions } from '../../utils/webLayout';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -296,7 +296,7 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
     onOpenCreatorProfile,
     onQuickFollowCreator,
   }) => {
-    const { width } = useWindowDimensions();
+    const { width } = useViewportDimensions();
 
     const [sortByTop, setSortByTop] = useState(true);
     const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');

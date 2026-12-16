@@ -5,8 +5,8 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from 'react-native';
+import { useViewportDimensions } from '../../utils/webLayout';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -50,7 +50,7 @@ export const DropMediaPreviewModal: React.FC<DropMediaPreviewModalProps> =
     onToggleMute,
     onClose,
   }) => {
-    const { width, height } = useWindowDimensions();
+    const { width, height } = useViewportDimensions();
     const [imageFailed, setImageFailed] = useState(false);
     const [isPaused, setIsPaused] = useState(false);
     const [elapsedMs, setElapsedMs] = useState(0);

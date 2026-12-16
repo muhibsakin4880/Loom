@@ -322,8 +322,13 @@ export const CommentsSheetModal: React.FC<CommentsSheetModalProps> =
 
       const stagePhoto = useCallback(async () => {
         triggerLightHaptic();
-        // Native + Expo Web both use the real system picker; if the user
-        // cancels (or it is unavailable in preview), fall back to quick picks.
+        // Expo Web has no native photo library — use the inline quick-pick
+        // fallback directly. Native keeps the real system picker untouched.
+        if (Platform.OS === 'web') {
+          setShowQuickPhotos(true);
+          setShowGifTray(false);
+          return;
+        }
         try {
           const result = await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ImagePicker.MediaTypeOptions.Images,
