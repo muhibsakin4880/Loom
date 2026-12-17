@@ -42,7 +42,6 @@ import {
   VideoSyncSignal,
 } from '../components/common/InteractiveVideoPlayer';
 import { SignalWaveIcon } from '../components/icons/LoomIcons';
-import { canCurrentUserDrop } from '../utils/dropAccess';
 import { resolveDropContent } from '../utils/dropContent';
 import { triggerLightHaptic, triggerSelectionHaptic } from '../utils/haptics';
 import { getLoomLimitState } from '../utils/urgency';
@@ -79,7 +78,6 @@ interface HomeFeedScreenProps {
   channelFocusSignal: ChannelFocusSignal | null;
   onRequestSpark: (channel: CtaChannel, dropId: string) => void;
   onRequestDrop: (channel: CtaChannel) => void;
-  onRequestQuickDrop?: (channel: CtaChannel) => void;
   onToggleTuneIn: (channel: CtaChannel) => void;
   onQuickFollowCreator: (creatorHandle: string) => void;
   onOpenCreatorProfile: (creatorHandle: string) => void;
@@ -485,7 +483,6 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
   channelFocusSignal,
   onRequestSpark,
   onRequestDrop,
-  onRequestQuickDrop,
   onToggleTuneIn,
   onQuickFollowCreator,
   onOpenCreatorProfile,
@@ -1287,20 +1284,6 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
   const isActiveWindowClosed =
     activeLimitState?.isClosed === true ||
     (activeChannel ? closedLoomIds?.includes(activeChannel.id) === true : false);
-  const canDropIntoActiveLoom = activeChannel
-    ? canCurrentUserDrop({
-        channel: activeChannel,
-        currentUserHandle,
-        followedCreators,
-        isClosed: isActiveWindowClosed,
-      })
-    : false;
-
-  const handleQuickDropHeroAction = useCallback(() => {
-    if (!activeChannel || !canDropIntoActiveLoom) return;
-    triggerLightHaptic();
-    onRequestQuickDrop?.(activeChannel);
-  }, [activeChannel, canDropIntoActiveLoom, onRequestQuickDrop]);
 
   // Pure Loom title only — no counts or status text inside the primary CTA.
   const heroActionLabel = activeChannel?.title ?? '';
@@ -1481,11 +1464,6 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
             actionLabel={heroActionLabel}
             momentumText={heroMomentumText}
             onPress={handleOpenHeroAction}
-            onQuickDrop={
-              onRequestQuickDrop && canDropIntoActiveLoom
-                ? handleQuickDropHeroAction
-                : undefined
-            }
             isArchive={isActiveWindowClosed}
           />
         )}

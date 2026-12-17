@@ -1983,7 +1983,6 @@ function LoomAppContent() {
           channelFocusSignal={channelFocusSignal}
           onRequestSpark={handleRequestSpark}
           onRequestDrop={handleOpenCtaGrid}
-          onRequestQuickDrop={handleRequestDrop}
           onToggleTuneIn={handleRequestTuneIn}
           onQuickFollowCreator={handleRequestFollow}
           onOpenCreatorProfile={handleOpenCreatorProfile}
