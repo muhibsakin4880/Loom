@@ -616,9 +616,9 @@ export const SettingsScreenModal: React.FC<SettingsScreenModalProps> = React.mem
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
               >
-                {/* SECTION 1: ACCOUNT & IDENTITY */}
+                {/* SECTION 1: ARCHITECT IDENTITY */}
                 <View style={styles.section}>
-                  <Text style={styles.sectionLabel}>ACCOUNT &amp; IDENTITY</Text>
+                  <Text style={styles.sectionLabel}>ARCHITECT IDENTITY</Text>
 
                   {!user ? (
                     <View
@@ -665,6 +665,19 @@ export const SettingsScreenModal: React.FC<SettingsScreenModalProps> = React.mem
                         subtitle={`${user.displayName ?? 'Arif Hasan'} · ${user.handle}`}
                         onPress={openEditProfile}
                       />
+                      <SettingsToggleRow
+                        testID="settings-switch-show-streak"
+                        label="Show Streak on Profile"
+                        subtitle="Hide your streak bar without losing progress"
+                        value={settings.showStreakOnProfile}
+                        showDivider
+                        onValueChange={(next) =>
+                          onUpdateSettings((prev) => ({
+                            ...prev,
+                            showStreakOnProfile: next,
+                          }))
+                        }
+                      />
                       <SettingsActionRow
                         testID="settings-row-logout"
                         icon={<LogOutIcon size={17} color={COLORS.zincLight} />}
@@ -684,9 +697,9 @@ export const SettingsScreenModal: React.FC<SettingsScreenModalProps> = React.mem
                   )}
                 </View>
 
-                {/* SECTION 2: LOOM & DROP DEFAULTS */}
+                {/* SECTION 2: YOUR LOOMS & DROPS */}
                 <View style={styles.section}>
-                  <Text style={styles.sectionLabel}>LOOM &amp; DROP DEFAULTS</Text>
+                  <Text style={styles.sectionLabel}>YOUR LOOMS &amp; DROPS</Text>
                   <View style={styles.groupCard}>
                     <SettingsActionRow
                       testID="settings-row-drop-access"
@@ -698,34 +711,18 @@ export const SettingsScreenModal: React.FC<SettingsScreenModalProps> = React.mem
                       testID="settings-row-comments"
                       label="Default Comments"
                       valueLabel={COMMENTS_LABELS[settings.defaultComments]}
-                      showDivider
                       onPress={() => setActiveSubModal('comments')}
-                    />
-                    <SettingsToggleRow
-                      testID="settings-switch-show-streak"
-                      label="Show Streak on Profile"
-                      subtitle="Hide your streak bar without losing progress"
-                      value={settings.showStreakOnProfile}
-                      showDivider
-                      onValueChange={(next) =>
-                        onUpdateSettings((prev) => ({
-                          ...prev,
-                          showStreakOnProfile: next,
-                        }))
-                      }
                     />
                   </View>
                 </View>
 
-                {/* SECTION 3: PULSE & URGENCY CONTROLS */}
+                {/* SECTION 3: PULSE & URGENCY */}
                 <View style={styles.section}>
-                  <Text style={styles.sectionLabel}>
-                    PULSE &amp; URGENCY CONTROLS
-                  </Text>
+                  <Text style={styles.sectionLabel}>PULSE &amp; URGENCY</Text>
 
                   <View style={styles.groupCard}>
                     <View style={styles.inCardHeader}>
-                      <Text style={styles.inCardHeaderText}>URGENCY ALERTS</Text>
+                      <Text style={styles.inCardHeaderText}>PULSE ALERTS</Text>
                     </View>
                     <SettingsToggleRow
                       testID="settings-switch-urgency-streak"
@@ -776,9 +773,7 @@ export const SettingsScreenModal: React.FC<SettingsScreenModalProps> = React.mem
 
                   <View style={[styles.groupCard, styles.groupCardSpaced]}>
                     <View style={styles.inCardHeader}>
-                      <Text style={styles.inCardHeaderText}>
-                        SOCIAL NOTIFICATIONS
-                      </Text>
+                      <Text style={styles.inCardHeaderText}>LOOM ACTIVITY</Text>
                     </View>
                     <SettingsToggleRow
                       testID="settings-switch-social-sparks"
@@ -872,14 +867,14 @@ export const SettingsScreenModal: React.FC<SettingsScreenModalProps> = React.mem
                   </View>
                 </View>
 
-                {/* SECTION 4: PLAYBACK & DATA */}
+                {/* SECTION 4: WEAVE & PLAYBACK */}
                 <View style={styles.section}>
-                  <Text style={styles.sectionLabel}>PLAYBACK &amp; DATA</Text>
+                  <Text style={styles.sectionLabel}>WEAVE &amp; PLAYBACK</Text>
                   <View style={styles.groupCard}>
                     <SettingsToggleRow
                       testID="settings-switch-start-muted"
                       label="Start Videos & Reels Muted"
-                      subtitle="Synced with the on-screen audio toggle"
+                      subtitle="Muted across the Weave and every Loom viewer"
                       value={settings.startMuted}
                       onValueChange={(next) =>
                         onUpdateSettings((prev) => ({
@@ -911,11 +906,9 @@ export const SettingsScreenModal: React.FC<SettingsScreenModalProps> = React.mem
                   </View>
                 </View>
 
-                {/* SECTION 5: PRIVACY, SAFETY & ABOUT */}
+                {/* SECTION 5: RELATIONSHIPS & SAFETY */}
                 <View style={styles.section}>
-                  <Text style={styles.sectionLabel}>
-                    PRIVACY, SAFETY &amp; ABOUT
-                  </Text>
+                  <Text style={styles.sectionLabel}>RELATIONSHIPS &amp; SAFETY</Text>
                   <View style={styles.groupCard}>
                     <SettingsActionRow
                       testID="settings-row-blocked"
@@ -932,10 +925,16 @@ export const SettingsScreenModal: React.FC<SettingsScreenModalProps> = React.mem
                       showDivider
                       onPress={() => setActiveSubModal('hidden')}
                     />
+                  </View>
+                </View>
+
+                {/* SECTION 6: ABOUT LOOM */}
+                <View style={styles.section}>
+                  <Text style={styles.sectionLabel}>ABOUT LOOM</Text>
+                  <View style={styles.groupCard}>
                     <SettingsActionRow
                       testID="settings-row-report"
                       label="Report a Bug"
-                      showDivider
                       onPress={() => {
                         setBugReportText('');
                         setActiveSubModal('report');
