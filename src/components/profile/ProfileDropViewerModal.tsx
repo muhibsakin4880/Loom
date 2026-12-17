@@ -35,7 +35,6 @@ import {
   CloseIcon,
   LockIcon,
   MixedLayersIcon,
-  MoreHorizontalIcon,
   PlusIcon,
   ShareIcon,
   SparkIcon,
@@ -215,9 +214,6 @@ export const ProfileDropViewerModal: React.FC<
 
   const activeDrop = entry?.drops[activeIndex] ?? entry?.drops[0] ?? null;
   const resolvedActiveDrop = activeDrop ? resolveDropContent(activeDrop) : null;
-  const isActiveDropVideo = resolvedActiveDrop?.mediaType === 'video';
-  const isActiveDropFeedPost =
-    resolvedActiveDrop?.mediaType === 'photo' || isActiveDropVideo;
   const isActiveDropStory =
     resolvedActiveDrop?.mediaType === 'story' &&
     resolvedActiveDrop.storyFrames.length > 0;
@@ -469,15 +465,15 @@ export const ProfileDropViewerModal: React.FC<
           )}
         </View>
 
-        {/* Compact focused micro-rail (Reels, Stories & text posts; Photos/Videos use inline Insta/FB action bar) */}
-        {!isActiveDropFeedPost && (
-          <View
-            style={[
-              styles.rail,
-              { bottom: DOCK_RESERVED_HEIGHT + Math.max(insets.bottom, 12) + 22 },
-            ]}
-            pointerEvents="box-none"
-          >
+        {/* Compact focused micro-rail (unified vertical stack across all formats) */}
+        <View
+          testID="viewer-right-rail"
+          style={[
+            styles.rail,
+            { bottom: DOCK_RESERVED_HEIGHT + Math.max(insets.bottom, 12) + 22 },
+          ]}
+          pointerEvents="box-none"
+        >
             <Pressable
               onPress={() => onRequestSpark(channel, activeDrop.id)}
               hitSlop={8}
@@ -533,25 +529,25 @@ export const ProfileDropViewerModal: React.FC<
             )}
 
             <Pressable
+              testID="viewer-rail-share-btn"
               onPress={() => {
                 triggerLightHaptic();
-                setMenuOpen(true);
+                onShareDrop(channel, activeDrop);
               }}
               hitSlop={8}
               style={styles.railAction}
               accessibilityRole="button"
-              accessibilityLabel="Drop actions menu"
+              accessibilityLabel="Share this Drop"
             >
               <GlassSurface
                 borderRadius={24}
                 pointerEvents="none"
                 style={styles.railGlass}
               >
-                <MoreHorizontalIcon size={19} color={COLORS.white} />
+                <ShareIcon size={19} color={COLORS.white} />
               </GlassSurface>
             </Pressable>
-          </View>
-        )}
+        </View>
 
         {/* Slim focused bottom dock — no Bottom Nav, no big Explore pill */}
         <View
@@ -951,7 +947,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 14,
     alignItems: 'center',
-    gap: 14,
+    gap: 16,
     zIndex: 26,
   },
   railAction: {

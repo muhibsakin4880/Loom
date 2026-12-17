@@ -88,6 +88,7 @@ export const RightMicroRail: React.FC<RightMicroRailProps> = React.memo(({
 
   return (
     <View
+      testID="right-micro-rail"
       style={[styles.rail, { bottom: navHeight + 116 }]}
       pointerEvents="box-none"
     >

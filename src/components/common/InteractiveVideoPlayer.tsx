@@ -252,6 +252,8 @@ interface InteractiveVideoPlayerProps {
   maxHeight?: number;
   edgeToEdge?: boolean;
   showAmbientGlow?: boolean;
+  /** Extra right inset for bottom in-frame controls so they clear a right-side vertical rail. */
+  controlsRightInset?: number;
   isActive: boolean;
   /** When false (Autoplay Off), video starts paused on frame 1 until tapped. */
   autoplayEnabled?: boolean;
@@ -275,6 +277,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = Rea
   maxHeight,
   edgeToEdge = false,
   showAmbientGlow = false,
+  controlsRightInset = 0,
   isActive,
   autoplayEnabled = true,
   isMuted,
@@ -599,6 +602,15 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = Rea
               hitSlop={8}
               style={({ pressed }) => [
                 styles.idleMutePill,
+                controlsRightInset > 0 && {
+                  right:
+                    10 +
+                    Math.max(
+                      0,
+                      controlsRightInset -
+                        Math.floor((safeStageWidth - frameWidth) / 2),
+                    ),
+                },
                 pressed && styles.pressedSoft,
               ]}
               accessibilityRole="button"
@@ -661,7 +673,21 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = Rea
             </View>
 
             {/* Bottom In-Frame Scrubber + Timestamp + Mute + Fullscreen */}
-            <View style={styles.bottomInFrameBar} pointerEvents="box-none">
+            <View
+              style={[
+                styles.bottomInFrameBar,
+                controlsRightInset > 0 && {
+                  paddingRight:
+                    14 +
+                    Math.max(
+                      0,
+                      controlsRightInset -
+                        Math.floor((safeStageWidth - frameWidth) / 2),
+                    ),
+                },
+              ]}
+              pointerEvents="box-none"
+            >
               <VideoSeekBar
                 currentRatio={currentRatio}
                 durationSec={safeDurationSec}
