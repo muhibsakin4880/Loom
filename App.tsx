@@ -2293,6 +2293,7 @@ function LoomAppContent() {
           pendingAuthAction !== null ||
           isSettingsOpen
         }
+        autoplayEnabled={userSettings.autoplayMode !== 'off'}
         isMuted={isMediaPreviewMuted}
         onToggleMute={handleToggleHomeMute}
         onClose={() => setReadingTarget(null)}

@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Image,
+  ImageLoadEvent,
+  ImageStyle,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -39,12 +42,20 @@ import {
   formatSparkCount,
 } from '../../utils/format';
 import { triggerLightHaptic } from '../../utils/haptics';
+import {
+  DEFAULT_PHOTO_FALLBACK_RATIO,
+  extractImageLoadAspectRatio,
+  getCachedAspectRatio,
+  probeImageAspectRatio,
+} from '../../utils/mediaAspectRatio';
 
 interface DropReadingModalProps {
   entry: { channel: CtaChannel; drop: DropItem } | null;
   insets: EdgeInsets;
   sparkedMap: Record<string, boolean>;
   isHigherModalOpen: boolean;
+  /** Synced with userSettings.autoplayMode !== 'off'. */
+  autoplayEnabled?: boolean;
   isMuted: boolean;
   onToggleMute: () => void;
   onClose: () => void;
@@ -66,6 +77,7 @@ export const DropReadingModal: React.FC<DropReadingModalProps> = React.memo(({
   insets,
   sparkedMap,
   isHigherModalOpen,
+  autoplayEnabled = true,
   isMuted,
   onToggleMute,
   onClose,
@@ -86,6 +98,13 @@ export const DropReadingModal: React.FC<DropReadingModalProps> = React.memo(({
   if (propEntry) cachedEntryRef.current = propEntry;
   const entry = propEntry ?? cachedEntryRef.current;
 
+  const activeMediaInfo = entry ? resolveDropContent(entry.drop) : null;
+  const activeMediaUri =
+    activeMediaInfo?.mediaType === 'photo' ? activeMediaInfo.mediaUrl : undefined;
+  const [naturalPhotoRatio, setNaturalPhotoRatio] = useState<number | null>(() =>
+    getCachedAspectRatio(activeMediaUri),
+  );
+
   const sparkScale = useSharedValue(1);
   const visible = propEntry !== null;
 
@@ -93,13 +112,24 @@ export const DropReadingModal: React.FC<DropReadingModalProps> = React.memo(({
     if (visible) {
       setImageFailed(false);
     }
-  }, [propEntry?.drop.id, visible]);
+    setNaturalPhotoRatio(getCachedAspectRatio(activeMediaUri));
+  }, [activeMediaUri, propEntry?.drop.id, visible]);
+
+  useEffect(() => {
+    if (!visible || !activeMediaUri) return;
+    return probeImageAspectRatio(activeMediaUri, (ratio) => {
+      setNaturalPhotoRatio((prev) =>
+        prev !== null && Math.abs(prev - ratio) <= 0.01 ? prev : ratio,
+      );
+    });
+  }, [activeMediaUri, visible]);
 
   const sparkAnimStyle = useAnimatedStyle(() => ({
     transform: [{ scale: sparkScale.value }],
   }));
 
-  const mediaHeight = Math.round(Math.min(260, Math.max(185, (width - 44) * 0.66)));
+  const safeWidth = Math.max(220, Math.round(width));
+  const mediaHeight = Math.round(Math.min(260, Math.max(185, (safeWidth - 32) * 0.66)));
 
   return (
     <SmoothTransitionOverlay
@@ -120,9 +150,24 @@ export const DropReadingModal: React.FC<DropReadingModalProps> = React.memo(({
         const liveSparks = drop.sparks + (isSparked ? 1 : 0);
         const commentCount = drop.comments?.length ?? 0;
         const durationLabel = formatDurationMMSS(resolved.durationSec);
+        const isPhotoMedia = resolved.mediaType === 'photo';
+        const isVideoMedia = resolved.mediaType === 'video';
+        const rawPhotoRatio =
+          naturalPhotoRatio ??
+          drop.aspectRatio ??
+          resolved.aspectRatio ??
+          DEFAULT_PHOTO_FALLBACK_RATIO;
+        const clampedPhotoRatio = Math.max(
+          0.45,
+          Math.min(4.0, Number.isFinite(rawPhotoRatio) ? rawPhotoRatio : DEFAULT_PHOTO_FALLBACK_RATIO),
+        );
+        const fullPhotoHeight = Math.round(safeWidth / clampedPhotoRatio);
+        // Allow up to 4:5 (un-squashed) inside the scrollable reading view without a tight fixed cap
+        const fullVideoMaxHeight = Math.round(safeWidth / 0.8);
 
         return (
           <View
+            testID="reading-modal"
             style={styles.root}
             accessibilityLabel={`Reading view for ${channel.title}`}
           >
@@ -176,32 +221,40 @@ export const DropReadingModal: React.FC<DropReadingModalProps> = React.memo(({
         </Pressable>
       </View>
 
-      {/* Smooth Distraction-Free Vertical ScrollView */}
+      {/* Smooth Distraction-Free Vertical ScrollView (paddingHorizontal: 0 so media sits flush edge-to-edge) */}
       <ScrollView
+        testID="reading-scroll"
         style={styles.scrollArea}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {resolved.title && (
-          <Text style={styles.titleText}>{resolved.title}</Text>
-        )}
+        {(resolved.title || displayCopy.length > 0) && (
+          <View testID="reading-text-block" style={styles.textBlock}>
+            {resolved.title && (
+              <Text style={styles.titleText}>{resolved.title}</Text>
+            )}
 
-        {displayCopy.length > 0 && (
-          <Text style={styles.bodyText}>{displayCopy}</Text>
+            {displayCopy.length > 0 && (
+              <Text style={styles.bodyText}>{displayCopy}</Text>
+            )}
+          </View>
         )}
 
         {resolved.mediaUrl &&
-          (resolved.mediaType === 'video' ? (
-            <View style={{ marginTop: 18 }}>
+          (isVideoMedia ? (
+            <View testID="reading-video-wrap" style={styles.edgeMediaWrap}>
               <InteractiveVideoPlayer
                 dropId={drop.id}
                 uri={resolved.mediaUrl}
                 backdropGradient={drop.backdropGradient}
                 durationSec={resolved.durationSec}
-                aspectRatio={resolved.aspectRatio}
-                maxWidth={Math.max(220, width - 44)}
-                maxHeight={268}
+                aspectRatio={drop.aspectRatio ?? resolved.aspectRatio}
+                maxWidth={safeWidth}
+                maxHeight={fullVideoMaxHeight}
+                edgeToEdge
+                showAmbientGlow={false}
                 isActive={visible && !isHigherModalOpen && !isClosing}
+                autoplayEnabled={autoplayEnabled}
                 isMuted={isMuted}
                 onToggleMute={onToggleMute}
                 onOpenFullscreen={
@@ -212,29 +265,43 @@ export const DropReadingModal: React.FC<DropReadingModalProps> = React.memo(({
                 syncSignal={videoSyncSignal}
               />
             </View>
-          ) : (
+          ) : isPhotoMedia ? (
             <Pressable
+              testID="reading-photo-frame"
               onPress={() => {
                 triggerLightHaptic();
                 onOpenMediaPreview(drop);
               }}
               style={({ pressed }) => [
-                styles.mediaCard,
-                { height: mediaHeight },
-                pressed && styles.pressedMedia,
+                styles.edgePhotoFrame,
+                { width: safeWidth, height: fullPhotoHeight },
+                pressed && styles.pressedEdgeMedia,
               ]}
               accessibilityRole="button"
-              accessibilityLabel={
-                resolved.mediaType === 'reel'
-                  ? 'Open full screen 10 second reel preview'
-                  : 'Open full screen photo preview'
-              }
+              accessibilityLabel="Open full screen photo preview"
             >
               {!imageFailed ? (
                 <Image
                   source={{ uri: resolved.mediaUrl }}
-                  style={styles.mediaImage}
-                  resizeMode="cover"
+                  style={[
+                    styles.mediaImage,
+                    Platform.OS === 'web' &&
+                      ({ objectFit: 'contain' } as unknown as ImageStyle),
+                  ]}
+                  resizeMode="contain"
+                  onLoad={(e: ImageLoadEvent) => {
+                    const measured = extractImageLoadAspectRatio(
+                      e,
+                      resolved.mediaUrl,
+                    );
+                    if (measured !== null) {
+                      setNaturalPhotoRatio((prev) =>
+                        prev !== null && Math.abs(prev - measured) <= 0.01
+                          ? prev
+                          : measured,
+                      );
+                    }
+                  }}
                   onError={() => setImageFailed(true)}
                 />
               ) : (
@@ -242,21 +309,50 @@ export const DropReadingModal: React.FC<DropReadingModalProps> = React.memo(({
                   <CameraIcon size={24} color={COLORS.zincMuted} />
                 </View>
               )}
-
-              {resolved.mediaType === 'reel' && (
-                <>
-                  <View style={styles.reelPlayCenter} pointerEvents="none">
-                    <View style={styles.reelPlayCircle}>
-                      <PlayBadgeIcon size={18} color={COLORS.white} />
-                    </View>
-                  </View>
-                  <View style={styles.reelBadge} pointerEvents="none">
-                    <PlayBadgeIcon size={9.5} color={COLORS.coralGlow} />
-                    <Text style={styles.reelDurationText}>{durationLabel}</Text>
-                  </View>
-                </>
-              )}
             </Pressable>
+          ) : (
+            <View style={styles.reelWrap}>
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  onOpenMediaPreview(drop);
+                }}
+                style={({ pressed }) => [
+                  styles.mediaCard,
+                  { height: mediaHeight },
+                  pressed && styles.pressedMedia,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Open full screen 10 second reel preview"
+              >
+                {!imageFailed ? (
+                  <Image
+                    source={{ uri: resolved.mediaUrl }}
+                    style={styles.mediaImage}
+                    resizeMode="cover"
+                    onError={() => setImageFailed(true)}
+                  />
+                ) : (
+                  <View style={styles.mediaFallback}>
+                    <CameraIcon size={24} color={COLORS.zincMuted} />
+                  </View>
+                )}
+
+                {resolved.mediaType === 'reel' && (
+                  <>
+                    <View style={styles.reelPlayCenter} pointerEvents="none">
+                      <View style={styles.reelPlayCircle}>
+                        <PlayBadgeIcon size={18} color={COLORS.white} />
+                      </View>
+                    </View>
+                    <View style={styles.reelBadge} pointerEvents="none">
+                      <PlayBadgeIcon size={9.5} color={COLORS.coralGlow} />
+                      <Text style={styles.reelDurationText}>{durationLabel}</Text>
+                    </View>
+                  </>
+                )}
+              </Pressable>
+            </View>
           ))}
       </ScrollView>
 
@@ -405,11 +501,42 @@ const styles = StyleSheet.create({
   },
   scrollArea: {
     flex: 1,
+    backgroundColor: COLORS.obsidian,
   },
   scrollContent: {
-    paddingHorizontal: 22,
-    paddingTop: 22,
+    paddingHorizontal: 0,
+    paddingTop: 20,
     paddingBottom: 34,
+    backgroundColor: COLORS.obsidian,
+  },
+  textBlock: {
+    paddingHorizontal: 16,
+  },
+  edgeMediaWrap: {
+    marginTop: 18,
+    width: '100%',
+    marginHorizontal: 0,
+    paddingHorizontal: 0,
+    borderRadius: 0,
+    borderWidth: 0,
+    backgroundColor: COLORS.obsidian,
+  },
+  edgePhotoFrame: {
+    marginTop: 18,
+    width: '100%',
+    marginHorizontal: 0,
+    paddingHorizontal: 0,
+    borderRadius: 0,
+    borderWidth: 0,
+    overflow: 'hidden',
+    backgroundColor: COLORS.obsidian,
+    position: 'relative',
+  },
+  pressedEdgeMedia: {
+    opacity: 0.92,
+  },
+  reelWrap: {
+    paddingHorizontal: 16,
   },
   titleText: {
     fontFamily: FONTS.bold,

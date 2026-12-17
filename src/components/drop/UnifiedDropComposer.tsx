@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  ImageLoadEvent,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -66,6 +67,13 @@ import {
 } from '../icons/LoomIcons';
 import { formatDurationMMSS } from '../../utils/format';
 import { triggerLightHaptic, triggerMediumHaptic } from '../../utils/haptics';
+import {
+  DEFAULT_PHOTO_FALLBACK_RATIO,
+  DEFAULT_VIDEO_FALLBACK_RATIO,
+  extractImageLoadAspectRatio,
+  getCachedAspectRatio,
+  probeImageAspectRatio,
+} from '../../utils/mediaAspectRatio';
 
 export interface AttachedComposerMedia {
   type: 'photo' | 'video' | 'reel';
@@ -334,13 +342,24 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
 
   const attachPhotoOption = useCallback((option: MockCaptureOption) => {
     triggerLightHaptic();
+    const initialRatio =
+      getCachedAspectRatio(option.imageUrl) ??
+      option.aspectRatio ??
+      DEFAULT_PHOTO_FALLBACK_RATIO;
     setAttachedMedia({
       type: 'photo',
       imageUrl: option.imageUrl,
       durationSec: 0,
-      aspectRatio: option.aspectRatio ?? 4 / 3,
+      aspectRatio: initialRatio,
       backdropGradient: option.backdropGradient,
       label: option.label,
+    });
+    probeImageAspectRatio(option.imageUrl, (ratio) => {
+      setAttachedMedia((prev) =>
+        prev && prev.type === 'photo' && prev.imageUrl === option.imageUrl
+          ? { ...prev, aspectRatio: ratio }
+          : prev,
+      );
     });
     setShowVideoMenu(false);
     setActiveDrawer(null);
@@ -348,13 +367,24 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
 
   const attachVideoOption = useCallback((option: MockCaptureOption) => {
     triggerLightHaptic();
+    const initialRatio =
+      getCachedAspectRatio(option.imageUrl) ??
+      option.aspectRatio ??
+      DEFAULT_VIDEO_FALLBACK_RATIO;
     setAttachedMedia({
       type: 'video',
       imageUrl: option.imageUrl,
       durationSec: option.durationSec ?? 84,
-      aspectRatio: option.aspectRatio ?? 16 / 9,
+      aspectRatio: initialRatio,
       backdropGradient: option.backdropGradient,
       label: option.label,
+    });
+    probeImageAspectRatio(option.imageUrl, (ratio) => {
+      setAttachedMedia((prev) =>
+        prev && prev.type === 'video' && prev.imageUrl === option.imageUrl
+          ? { ...prev, aspectRatio: ratio }
+          : prev,
+      );
     });
     setIsInlineMediaPlaying(true);
     setInlineMediaElapsedMs(0);
@@ -1300,7 +1330,10 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
           <View
             style={[
               styles.attachedWrap,
-              attachedMedia.type === 'video' && styles.attachedWrapVideo,
+              attachedMedia.type !== 'reel' && styles.attachedWrapNatural,
+              attachedMedia.type !== 'reel' && {
+                aspectRatio: Math.max(0.8, Math.min(2.0, attachedMedia.aspectRatio)),
+              },
             ]}
           >
             <Pressable
@@ -1333,7 +1366,23 @@ export const UnifiedDropComposer: React.FC<UnifiedDropComposerProps> = ({
                 <Image
                   source={{ uri: attachedMedia.imageUrl }}
                   style={styles.attachedMediaFill}
-                  resizeMode="cover"
+                  resizeMode={attachedMedia.type === 'reel' ? 'cover' : 'contain'}
+                  onLoad={(e: ImageLoadEvent) => {
+                    if (attachedMedia.type === 'reel') return;
+                    const measured = extractImageLoadAspectRatio(
+                      e,
+                      attachedMedia.imageUrl,
+                    );
+                    if (measured !== null) {
+                      setAttachedMedia((prev) =>
+                        prev &&
+                        prev.imageUrl === attachedMedia.imageUrl &&
+                        Math.abs(prev.aspectRatio - measured) > 0.01
+                          ? { ...prev, aspectRatio: measured }
+                          : prev,
+                      );
+                    }
+                  }}
                 />
               </Animated.View>
 
@@ -2211,13 +2260,13 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.10)',
-    backgroundColor: '#121216',
+    backgroundColor: '#09090B',
     position: 'relative',
   },
-  attachedWrapVideo: {
+  attachedWrapNatural: {
     height: undefined,
     width: '100%',
-    aspectRatio: 16 / 9,
+    maxHeight: 340,
   },
   attachedVideoProgressTrack: {
     position: 'absolute',

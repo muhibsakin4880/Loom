@@ -216,6 +216,8 @@ export const ProfileDropViewerModal: React.FC<
   const activeDrop = entry?.drops[activeIndex] ?? entry?.drops[0] ?? null;
   const resolvedActiveDrop = activeDrop ? resolveDropContent(activeDrop) : null;
   const isActiveDropVideo = resolvedActiveDrop?.mediaType === 'video';
+  const isActiveDropFeedPost =
+    resolvedActiveDrop?.mediaType === 'photo' || isActiveDropVideo;
   const isActiveDropStory =
     resolvedActiveDrop?.mediaType === 'story' &&
     resolvedActiveDrop.storyFrames.length > 0;
@@ -310,12 +312,30 @@ export const ProfileDropViewerModal: React.FC<
                 renderItem={({ item, index }) => {
                   const itemSparked = Boolean(sparkedMap[item.id]);
                   const itemSparkCount = item.sparks + (itemSparked ? 1 : 0);
+                  const itemMediaType = resolveDropContent(item).mediaType;
+                  const isStandardFeedMedia =
+                    itemMediaType === 'photo' || itemMediaType === 'video';
+                  const slideCardWidth = isStandardFeedMedia
+                    ? windowWidth
+                    : windowWidth - 12;
                   return (
                     <View style={[styles.slideOuter, { height: viewportHeight }]}>
-                      <View style={[styles.slideFrame, { height: viewportHeight }]}>
+                      <View
+                        testID={
+                          isStandardFeedMedia
+                            ? 'viewer-slide-frame-flush'
+                            : 'viewer-slide-frame'
+                        }
+                        style={[
+                          isStandardFeedMedia
+                            ? styles.slideFrameFlush
+                            : styles.slideFrame,
+                          { width: slideCardWidth, height: viewportHeight },
+                        ]}
+                      >
                         <DropCanvasCard
                           drop={item}
-                          width={windowWidth - 12}
+                          width={slideCardWidth}
                           height={viewportHeight}
                           insets={insets}
                           navHeight={DOCK_RESERVED_HEIGHT}
@@ -449,8 +469,8 @@ export const ProfileDropViewerModal: React.FC<
           )}
         </View>
 
-        {/* Compact focused micro-rail (hidden on Video Drops, preserved for Reels/Photos/Text) */}
-        {!isActiveDropVideo && (
+        {/* Compact focused micro-rail (Reels, Stories & text posts; Photos/Videos use inline Insta/FB action bar) */}
+        {!isActiveDropFeedPost && (
           <View
             style={[
               styles.rail,
@@ -841,6 +861,14 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
+    overflow: 'hidden',
+    backgroundColor: COLORS.obsidian,
+  },
+  slideFrameFlush: {
+    width: '100%',
+    marginHorizontal: 0,
+    borderRadius: 0,
+    borderWidth: 0,
     overflow: 'hidden',
     backgroundColor: COLORS.obsidian,
   },

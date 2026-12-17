@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   GestureResponderEvent,
   Image,
+  ImageLoadEvent,
+  ImageStyle,
   LayoutChangeEvent,
   PanResponder,
   Platform,
@@ -15,6 +17,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, FONTS } from '../../theme/tokens';
 import { formatDurationMMSS } from '../../utils/format';
 import { triggerLightHaptic } from '../../utils/haptics';
+import {
+  computeFeedMediaBox,
+  DEFAULT_VIDEO_FALLBACK_RATIO,
+  extractImageLoadAspectRatio,
+  getCachedAspectRatio,
+  probeImageAspectRatio,
+} from '../../utils/mediaAspectRatio';
 import {
   FullscreenExpandIcon,
   LandscapeVideoIcon,
@@ -279,10 +288,14 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = Rea
 }) => {
   const safeDurationSec = Math.max(1, Math.round(durationSec));
   const durationMs = safeDurationSec * 1000;
-  const safeRatio = aspectRatio > 0 ? aspectRatio : 16 / 9;
+  const fallbackRatio =
+    aspectRatio > 0 ? aspectRatio : DEFAULT_VIDEO_FALLBACK_RATIO;
 
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
+  const [naturalRatio, setNaturalRatio] = useState<number | null>(() =>
+    getCachedAspectRatio(uri),
+  );
   const [isPaused, setIsPaused] = useState(!autoplayEnabled);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [playbackRate, setPlaybackRate] = useState(1);
@@ -315,6 +328,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = Rea
   useEffect(() => {
     setImageLoaded(false);
     setImageFailed(false);
+    setNaturalRatio(getCachedAspectRatio(uri));
     setIsPaused(!autoplayEnabled);
     setElapsedMs(0);
     setPlaybackRate(1);
@@ -382,29 +396,35 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = Rea
   }, [durationMs, isActive, isPaused, isScrubbing, playbackRate]);
 
   useEffect(() => {
+    if (!uri) return;
+    return probeImageAspectRatio(uri, (ratio) => {
+      setNaturalRatio((prev) =>
+        prev !== null && Math.abs(prev - ratio) <= 0.01 ? prev : ratio,
+      );
+    });
+  }, [uri]);
+
+  useEffect(() => {
     return () => {
       clearAutoHideTimer();
       onScrubStateChange?.(false);
     };
   }, [clearAutoHideTimer, onScrubStateChange]);
 
-  // Compute exact natural 16:9 / 4:3 dimensions without forcing vertical crops
-  const { frameWidth, frameHeight } = useMemo(() => {
-    const rawW = Math.max(200, maxWidth);
-    const rawH = Math.round(rawW / safeRatio);
-    if (maxHeight && rawH > maxHeight) {
-      if (edgeToEdge) {
-        return { frameWidth: rawW, frameHeight: Math.max(130, maxHeight) };
-      }
-      const clampedH = Math.max(120, maxHeight);
-      const clampedW = Math.min(rawW, Math.round(clampedH * safeRatio));
-      return {
-        frameWidth: clampedW,
-        frameHeight: Math.round(clampedW / safeRatio),
-      };
-    }
-    return { frameWidth: rawW, frameHeight: rawH };
-  }, [edgeToEdge, maxHeight, maxWidth, safeRatio]);
+  const effectiveRatio = naturalRatio ?? fallbackRatio;
+  const safeStageWidth = Math.max(200, Math.round(maxWidth));
+
+  // Compute exact natural aspect-ratio dimensions (full width when fitting inside safe stage & 4:5;
+  // clamped cleanly to maxHeight otherwise so contain preserves 100% of pixels with zero side-cropping).
+  const { width: frameWidth, height: frameHeight } = useMemo(
+    () =>
+      computeFeedMediaBox(
+        safeStageWidth,
+        maxHeight ?? Math.round(safeStageWidth / 0.8),
+        effectiveRatio,
+      ),
+    [effectiveRatio, maxHeight, safeStageWidth],
+  );
 
   const controlsVisible = showControls || isPaused || isScrubbing;
 
@@ -482,7 +502,10 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = Rea
   const ambientTintBottom = backdropGradient[1] ?? '#101014';
 
   return (
-    <View style={[styles.stageRoot, { width: frameWidth }]} testID={testID}>
+    <View
+      style={[styles.stageRoot, { width: safeStageWidth }]}
+      testID={testID}
+    >
       {/* Subtle Ambient Cinema Glow bleeding smoothly above & below the stage */}
       {showAmbientGlow && (
         <>
@@ -503,20 +526,37 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = Rea
 
       {/* Natural Aspect-Ratio Video Container */}
       <View
+        testID="video-media-frame"
         style={[
           styles.videoFrame,
           edgeToEdge ? styles.videoFrameEdge : styles.videoFrameRounded,
           { width: frameWidth, height: frameHeight },
         ]}
       >
-        <LinearGradient colors={backdropGradient} style={StyleSheet.absoluteFill} />
+        {(!edgeToEdge || showAmbientGlow) && (
+          <LinearGradient colors={backdropGradient} style={StyleSheet.absoluteFill} />
+        )}
 
         {uri && !imageFailed ? (
           <Image
             source={{ uri }}
-            style={styles.videoPoster}
-            resizeMode="cover"
-            onLoad={() => setImageLoaded(true)}
+            style={[
+              styles.videoPoster,
+              Platform.OS === 'web' &&
+                ({ objectFit: 'contain' } as unknown as ImageStyle),
+            ]}
+            resizeMode="contain"
+            onLoad={(e: ImageLoadEvent) => {
+              const measured = extractImageLoadAspectRatio(e, uri);
+              if (measured !== null) {
+                setNaturalRatio((prev) =>
+                  prev !== null && Math.abs(prev - measured) <= 0.01
+                    ? prev
+                    : measured,
+                );
+              }
+              setImageLoaded(true);
+            }}
             onError={() => setImageFailed(true)}
           />
         ) : (
@@ -547,16 +587,42 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = Rea
           }
         />
 
-        {/* PLAYING IDLE STATE: Clean Cinema View with razor-thin 2.5px coral line flush along bottom */}
+        {/* PLAYING IDLE STATE: Clean edge-anchored mute pill + razor-thin 2.5px coral line */}
         {!controlsVisible && (
-          <View style={styles.idleProgressTrack} pointerEvents="none">
-            <View
-              style={[
-                styles.idleProgressFill,
-                { width: `${Math.round(currentRatio * 1000) / 10}%` },
+          <>
+            <Pressable
+              testID="video-idle-mute-btn"
+              onPress={() => {
+                triggerLightHaptic();
+                onToggleMute();
+              }}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.idleMutePill,
+                pressed && styles.pressedSoft,
               ]}
-            />
-          </View>
+              accessibilityRole="button"
+              accessibilityLabel={isMuted ? 'Unmute video' : 'Mute video'}
+            >
+              {isMuted ? (
+                <VolumeMutedIcon size={14} color={COLORS.white} />
+              ) : (
+                <VolumeActiveIcon size={14} color={COLORS.coralGlow} />
+              )}
+            </Pressable>
+            <View
+              testID="video-idle-progress-track"
+              style={styles.idleProgressTrack}
+              pointerEvents="none"
+            >
+              <View
+                style={[
+                  styles.idleProgressFill,
+                  { width: `${Math.round(currentRatio * 1000) / 10}%` },
+                ]}
+              />
+            </View>
+          </>
         )}
 
         {/* ACTIVE CONTROLS OVERLAY (Auto-hides 2.5s while playing; stays visible while paused) */}
@@ -666,6 +732,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = Rea
 const styles = StyleSheet.create({
   stageRoot: {
     alignSelf: 'center',
+    alignItems: 'center',
     position: 'relative',
   },
   ambientGlowTop: {
@@ -718,6 +785,20 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 4,
+  },
+  idleMutePill: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(9, 9, 11, 0.64)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.20)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 8,
   },
   idleProgressTrack: {
     position: 'absolute',

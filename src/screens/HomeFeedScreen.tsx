@@ -1266,9 +1266,11 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
     ? activeDrop.sparks + (isCurrentSparked ? 1 : 0)
     : 0;
   const activeCommentCount = activeDrop?.comments?.length ?? 0;
-  const isActiveDropVideo = activeDrop
-    ? resolveDropContent(activeDrop).mediaType === 'video'
-    : false;
+  const activeDropMediaType = activeDrop
+    ? resolveDropContent(activeDrop).mediaType
+    : null;
+  const isActiveDropFeedPost =
+    activeDropMediaType === 'photo' || activeDropMediaType === 'video';
   const isCurrentChannelTuned = activeChannel
     ? tunedInLoomIds.includes(activeChannel.id)
     : false;
@@ -1444,8 +1446,8 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
           onCountdownExpire={onCountdownExpire}
         />
 
-        {/* Zone C: Right Micro-Rail (hidden on Video Drops, preserved for Reels/Photos/Text) */}
-        {activeChannel && activeDrop && !isActiveDropVideo && (
+        {/* Zone C: Right Micro-Rail (Reels, Stories & text posts; Photos/Videos use inline Insta/FB action bar) */}
+        {activeChannel && activeDrop && !isActiveDropFeedPost && (
           <RightMicroRail
             navHeight={0}
             sparkCount={displaySparkCount}

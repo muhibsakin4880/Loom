@@ -193,7 +193,7 @@ export function resolveDropContent(drop: DropItem): ResolvedDropContent {
 
   const resolvedAspectRatio =
     drop.aspectRatio ??
-    (mediaType === 'video' ? 16 / 9 : mediaType === 'reel' ? 9 / 16 : 4 / 3);
+    (mediaType === 'video' ? 16 / 9 : mediaType === 'reel' ? 9 / 16 : 4 / 5);
 
   const badgeLabel: ResolvedDropContent['badgeLabel'] =
     layout === 'media_first'

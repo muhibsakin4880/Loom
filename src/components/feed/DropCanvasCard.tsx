@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   GestureResponderEvent,
   Image,
+  ImageLoadEvent,
+  ImageStyle,
   Platform,
   Pressable,
   StyleSheet,
@@ -30,6 +32,7 @@ import {
   VideoPlaybackSnapshot,
   VideoSyncSignal,
 } from '../common/InteractiveVideoPlayer';
+import { FollowCreatorButton } from '../common/RelationshipControls';
 import {
   CameraIcon,
   CheckIcon,
@@ -46,6 +49,12 @@ import {
 } from '../icons/LoomIcons';
 import { StoryDropPlayer } from './StoryDropPlayer';
 import { estimateTextLines, resolveDropContent } from '../../utils/dropContent';
+import {
+  computeFeedMediaBox,
+  extractImageLoadAspectRatio,
+  getCachedAspectRatio,
+  probeImageAspectRatio,
+} from '../../utils/mediaAspectRatio';
 import {
   formatCompactCount,
   formatDurationMMSS,
@@ -165,13 +174,28 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
     resolved.mediaType === 'video' && Boolean(resolved.mediaUrl);
   const isFullBleedReel =
     resolved.layout === 'media_first' && resolved.mediaType === 'reel';
-  const isFullBleedMedia =
-    resolved.layout === 'media_first' && !isVideoDrop && !isStoryDrop;
+  const isStandardPhoto =
+    resolved.layout === 'media_first' &&
+    resolved.mediaType === 'photo' &&
+    Boolean(resolved.mediaUrl);
+  const isAttachedPhoto =
+    resolved.layout === 'text_with_media' &&
+    resolved.mediaType === 'photo' &&
+    Boolean(resolved.mediaUrl);
+  /** Standard Photos, Text+Photos, and Standard Videos render as cohesive Insta/FB feed posts. */
+  const isFeedMediaPost = isStandardPhoto || isAttachedPhoto || isVideoDrop;
+  /** Only Reels stay full-bleed 9:16 here (Stories render inside StoryDropPlayer). */
+  const isFullBleedMedia = isFullBleedReel;
   const hasAnyMedia =
     resolved.mediaType !== null &&
     resolved.mediaType !== 'video' &&
     resolved.mediaType !== 'story' &&
     Boolean(resolved.mediaUrl);
+  const [naturalAspectRatio, setNaturalAspectRatio] = useState<number | null>(() =>
+    isStandardPhoto || isAttachedPhoto
+      ? getCachedAspectRatio(resolved.mediaUrl)
+      : null,
+  );
   const reelDurationSec = resolved.videoDurationSec;
   const reelDurationMs = reelDurationSec * 1000;
   const lastTickRef = useRef<number>(Date.now());
@@ -183,7 +207,22 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
     setIsPaused(!autoplayEnabled);
     setReelElapsedMs(0);
     imageOpacity.value = 0;
+    setNaturalAspectRatio(
+      isStandardPhoto || isAttachedPhoto
+        ? getCachedAspectRatio(resolved.mediaUrl)
+        : null,
+    );
   }, [drop.id, imageOpacity]);
+
+  // Probe natural photo aspect ratio (deduplicated & cached across feed/viewer)
+  useEffect(() => {
+    if ((!isStandardPhoto && !isAttachedPhoto) || !resolved.mediaUrl) return;
+    return probeImageAspectRatio(resolved.mediaUrl, (ratio) => {
+      setNaturalAspectRatio((prev) =>
+        prev !== null && Math.abs(prev - ratio) <= 0.01 ? prev : ratio,
+      );
+    });
+  }, [isAttachedPhoto, isStandardPhoto, resolved.mediaUrl]);
 
   // React immediately when user toggles Autoplay & Data Saver in Settings
   const resolvedSelected = isSelectedSlide ?? isActive;
@@ -424,7 +463,15 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
     onOpenMediaPreview?.(drop);
   };
 
-  const handleImageLoad = () => {
+  const handleImageLoad = (e: ImageLoadEvent) => {
+    if (isStandardPhoto || isAttachedPhoto) {
+      const measured = extractImageLoadAspectRatio(e, resolved.mediaUrl);
+      if (measured !== null) {
+        setNaturalAspectRatio((prev) =>
+          prev !== null && Math.abs(prev - measured) <= 0.01 ? prev : measured,
+        );
+      }
+    }
     setImageLoaded(true);
     imageOpacity.value = withTiming(1, { duration: 240 });
   };
@@ -517,12 +564,69 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
       : navHeight + 186;
   const readingRightPad = isPreview ? 22 : 76;
 
-  // Layout C attached media frame sizing (for Photo & 10s Reel attachments)
+  // Layout C attached media frame sizing (for 10s Reel & natural-ratio Photo attachments)
   const attachedFrameHeight = Math.min(
     isCompactWidth ? 164 : 204,
     Math.max(136, Math.round(height * 0.255)),
   );
   const attachedDurationLabel = formatDurationMMSS(resolved.durationSec);
+  // Unified Instagram / Facebook-style feed post sizing (Photos, Text+Photos, Videos)
+  const effectivePhotoRatio =
+    naturalAspectRatio ?? drop.aspectRatio ?? resolved.aspectRatio;
+  const isFeedTextAbove =
+    isFeedMediaPost &&
+    resolved.layout === 'text_with_media' &&
+    Boolean(resolved.title || resolved.bodyText);
+  const feedBodyCopy = isFeedTextAbove ? resolved.bodyText : undefined;
+  const isFeedBodyLong =
+    Boolean(feedBodyCopy) &&
+    (resolved.isLongTextWithMedia ||
+      estimateTextLines(feedBodyCopy, isCompactWidth ? 38 : 44) > 3);
+  const feedCaptionCopy =
+    isFeedMediaPost && resolved.layout === 'media_first'
+      ? resolved.caption
+      : undefined;
+  const hasFeedCaption = Boolean(feedCaptionCopy);
+  const isFeedCaptionLong =
+    hasFeedCaption &&
+    (resolved.isCaptionLong ||
+      estimateTextLines(feedCaptionCopy, isCompactWidth ? 40 : 46) > 2);
+
+  const feedPostTop = isPreview
+    ? insets.top + 80
+    : isCollectionViewer
+      ? Math.max(insets.top, 10) + 78
+      : insets.top + 106 + homeHeaderExtra;
+  const feedPostBottom = isPreview
+    ? Math.max(insets.bottom, 16) + 92
+    : isCollectionViewer
+      ? navHeight + 18
+      : 98;
+  const feedHeaderReserve = isCollectionViewer ? 0 : 54;
+  const feedActionReserve = 46;
+  const feedTextAboveReserve = isFeedTextAbove
+    ? (resolved.title ? 26 : 0) + (isFeedBodyLong ? 88 : 66)
+    : 0;
+  const feedCaptionBelowReserve = hasFeedCaption
+    ? isFeedCaptionLong
+      ? 56
+      : 38
+    : 0;
+  const feedPostMediaMaxHeight = Math.max(
+    180,
+    height -
+      feedPostTop -
+      feedPostBottom -
+      feedHeaderReserve -
+      feedActionReserve -
+      feedTextAboveReserve -
+      feedCaptionBelowReserve,
+  );
+  const feedPhotoBox = computeFeedMediaBox(
+    width,
+    feedPostMediaMaxHeight,
+    effectivePhotoRatio,
+  );
 
   const storyTopOffset = isPreview
     ? insets.top + 84
@@ -536,31 +640,6 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
       ? navHeight + 28
       : contributorBottom + 48;
 
-  // Enterprise Edge-to-Edge Video Cinema stack sizing (Main Home Feed & Collection Viewer)
-  const videoDescriptionCopy = resolved.bodyText ?? resolved.caption;
-  const isVideoDescLong =
-    Boolean(videoDescriptionCopy) &&
-    (resolved.isLongTextWithMedia ||
-      resolved.isCaptionLong ||
-      estimateTextLines(videoDescriptionCopy, isCompactWidth ? 36 : 42) > 3);
-  const hasVideoDescription = Boolean(resolved.title || videoDescriptionCopy);
-
-  const videoStackTop = isPreview
-    ? insets.top + 84
-    : isCollectionViewer
-      ? Math.max(insets.top, 10) + 84
-      : insets.top + 112 + homeHeaderExtra;
-  const videoStackBottom = isPreview
-    ? Math.max(insets.bottom, 16) + 90
-    : isCollectionViewer
-      ? navHeight + 24
-      : 94;
-  const actionStripReserve = 56;
-  const descReserve = hasVideoDescription ? (isVideoDescLong ? 104 : 80) : 0;
-  const videoCinemaMaxHeight = Math.max(
-    165,
-    height - videoStackTop - videoStackBottom - actionStripReserve - descReserve,
-  );
   const resolvedSparkCount = sparkCount ?? drop.sparks;
   const commentCount = drop.comments?.length ?? 0;
   const displayCommentLabel =
@@ -570,10 +649,12 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
       ? formatCompactCount(resolvedSparkCount)
       : formatSparkCount(resolvedSparkCount);
 
-  // Pure obsidian gradient for text-forward & Video posts; preserve atmospheric base for full-bleed Photo/Reel
+  // Pure Obsidian canvas for feed media posts & text-forward posts; preserve atmospheric base for full-bleed Reels
   const canvasGradient: readonly [string, string, string] = isFullBleedMedia
     ? drop.backdropGradient
-    : ['#0C0C10', '#0A0A0D', '#09090B'];
+    : isFeedMediaPost
+      ? ['#09090B', '#09090B', '#09090B']
+      : ['#0C0C10', '#0A0A0D', '#09090B'];
 
   return (
     <View style={[styles.card, { width, height }]}>
@@ -609,149 +690,233 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
       )}
 
       {/* ==================================================================== */}
-      {/* ENTERPRISE VIDEO DROP INTERFACE (Home Feed & Collection Viewer)      */}
+      {/* UNIFIED INSTA / FACEBOOK FEED POST (Standard Photo & Standard Video) */}
       {/* ==================================================================== */}
-      {isVideoDrop && (
+      {isFeedMediaPost && (
         <View
+          testID="feed-media-post"
           style={[
-            styles.videoCinemaColumn,
+            styles.feedPostColumn,
             {
-              paddingTop: videoStackTop,
-              paddingBottom: videoStackBottom,
+              paddingTop: feedPostTop,
+              paddingBottom: feedPostBottom + 10,
             },
           ]}
           pointerEvents="box-none"
         >
-          {/* 1. 100% Edge-to-Edge Natural-Ratio Video Stage with Ambient Glow */}
-          <InteractiveVideoPlayer
-            dropId={drop.id}
-            uri={resolved.mediaUrl}
-            backdropGradient={drop.backdropGradient}
-            durationSec={resolved.durationSec}
-            aspectRatio={resolved.aspectRatio}
-            maxWidth={width}
-            maxHeight={videoCinemaMaxHeight}
-            edgeToEdge
-            showAmbientGlow
-            isActive={isActive}
-            autoplayEnabled={autoplayEnabled}
-            isMuted={isMuted}
-            onToggleMute={onToggleMute}
-            shouldSuppressTap={shouldSuppressTap}
-            onScrubStateChange={onScrubStateChange}
-            onOpenFullscreen={
-              onOpenFullscreenVideo
-                ? (snap) => onOpenFullscreenVideo(drop, snap)
-                : undefined
-            }
-            syncSignal={videoSyncSignal}
-            splashReplayKey={splashReplayKey}
-          />
-
-          {/* 2. Sleek Horizontal Engagement & Creator Strip Directly Below Stage */}
-          <View style={styles.videoActionStrip} pointerEvents="box-none">
-            {!isCollectionViewer ? (
-              <View style={styles.videoAuthorGroup} pointerEvents="box-none">
-                <View style={styles.videoAvatarWrap} pointerEvents="box-none">
-                  <Pressable
-                    onPress={() => {
-                      if (
-                        isPreview ||
-                        !onOpenCreatorProfile ||
-                        shouldSuppressTap?.()
-                      ) {
-                        return;
-                      }
-                      triggerLightHaptic();
-                      onOpenCreatorProfile(drop.author.handle);
-                    }}
-                    disabled={isPreview || !onOpenCreatorProfile}
-                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 2 }}
-                    accessibilityRole={
-                      onOpenCreatorProfile && !isPreview ? 'button' : 'none'
-                    }
-                    accessibilityLabel={`Open profile ${drop.author.handle}`}
-                  >
-                    <View
-                      style={[
-                        styles.videoAvatarCircle,
-                        { backgroundColor: drop.author.avatarColor },
-                      ]}
-                    >
-                      <Text style={styles.videoAvatarInitials}>
-                        {drop.author.initials}
-                      </Text>
-                    </View>
-                  </Pressable>
-
-                  {showQuickFollowBadge && (
-                    <Animated.View
-                      style={[styles.quickFollowBadgeWrap, followBadgeAnimStyle]}
-                    >
-                      <Pressable
-                        onPress={() => {
-                          if (morphingFollowCheck || shouldSuppressTap?.()) return;
-                          triggerLightHaptic();
-                          onQuickFollowCreator?.(drop.author.handle);
-                        }}
-                        disabled={morphingFollowCheck}
-                        hitSlop={10}
-                        style={({ pressed }) => [
-                          styles.quickFollowBadge,
-                          morphingFollowCheck && styles.quickFollowBadgeDone,
-                          pressed && styles.quickFollowPressed,
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Follow ${drop.author.handle}`}
-                      >
-                        {morphingFollowCheck ? (
-                          <CheckIcon size={9.5} color={COLORS.white} />
-                        ) : (
-                          <PlusIcon size={9.5} color={COLORS.white} />
-                        )}
-                      </Pressable>
-                    </Animated.View>
-                  )}
-                </View>
-
-                <Pressable
-                  onPress={() => {
-                    if (
-                      isPreview ||
-                      !onOpenCreatorProfile ||
-                      shouldSuppressTap?.()
-                    ) {
-                      return;
-                    }
-                    triggerLightHaptic();
-                    onOpenCreatorProfile(drop.author.handle);
-                  }}
-                  disabled={isPreview || !onOpenCreatorProfile}
-                  style={styles.videoAuthorMeta}
-                  accessibilityRole={
-                    onOpenCreatorProfile && !isPreview ? 'button' : 'none'
+          {/* 1. Author Header Row (directly above media; omitted in Collection Viewer to avoid duplication) */}
+          {!isCollectionViewer && (
+            <View
+              testID="feed-post-header"
+              style={styles.feedPostHeader}
+              pointerEvents="box-none"
+            >
+              <Pressable
+                onPress={() => {
+                  if (
+                    isPreview ||
+                    !onOpenCreatorProfile ||
+                    shouldSuppressTap?.()
+                  ) {
+                    return;
                   }
-                  accessibilityLabel={`View creator ${drop.author.handle}`}
+                  triggerLightHaptic();
+                  onOpenCreatorProfile(drop.author.handle);
+                }}
+                disabled={isPreview || !onOpenCreatorProfile}
+                hitSlop={6}
+                style={({ pressed }) => [
+                  styles.feedPostAuthorTap,
+                  pressed && !isPreview && styles.pressedSoft,
+                ]}
+                accessibilityRole={
+                  onOpenCreatorProfile && !isPreview ? 'button' : 'none'
+                }
+                accessibilityLabel={`Open profile ${drop.author.handle}`}
+              >
+                <View
+                  style={[
+                    styles.feedPostAvatar,
+                    { backgroundColor: drop.author.avatarColor },
+                  ]}
                 >
-                  <Text style={styles.videoAuthorHandle} numberOfLines={1}>
+                  <Text style={styles.feedPostAvatarText}>
+                    {drop.author.initials}
+                  </Text>
+                </View>
+                <View style={styles.feedPostAuthorMeta}>
+                  <Text style={styles.feedPostHandle} numberOfLines={1}>
                     {drop.author.handle}
                   </Text>
-                  <Text style={styles.videoAuthorSub} numberOfLines={1}>
-                    {drop.author.city} · {drop.timeAgo}
+                  <Text style={styles.feedPostSubmeta} numberOfLines={1}>
+                    {`${drop.author.city} · ${drop.timeAgo}`}
                   </Text>
+                </View>
+              </Pressable>
+
+              <View style={styles.feedPostHeaderRight} pointerEvents="box-none">
+                {!isPreview && !isOwnDrop && onQuickFollowCreator && (
+                  <FollowCreatorButton
+                    isFollowing={isAuthorFollowing}
+                    size="sm"
+                    onPress={() => {
+                      if (shouldSuppressTap?.()) return;
+                      onQuickFollowCreator(drop.author.handle);
+                    }}
+                    accessibilityLabel={
+                      isAuthorFollowing
+                        ? `Following ${drop.author.handle}`
+                        : `Follow ${drop.author.handle}`
+                    }
+                  />
+                )}
+                {!isPreview && isOwnDrop && onOpenDropMenu && (
+                  <Pressable
+                    onPress={() => {
+                      if (shouldSuppressTap?.()) return;
+                      triggerLightHaptic();
+                      onOpenDropMenu();
+                    }}
+                    hitSlop={8}
+                    style={({ pressed }) => [
+                      styles.feedPostMoreBtn,
+                      pressed && styles.pressedSoft,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Drop options menu"
+                  >
+                    <MoreHorizontalIcon size={18} color={COLORS.zincLight} />
+                  </Pressable>
+                )}
+              </View>
+            </View>
+          )}
+
+          {/* 2. Optional Post Body Text Above Media (Facebook-style for text_with_media posts) */}
+          {isFeedTextAbove && (
+            <View style={styles.feedPostTextAbove} pointerEvents="box-none">
+              {resolved.title && (
+                <Text
+                  style={styles.feedPostTitle}
+                  numberOfLines={2}
+                  pointerEvents="none"
+                >
+                  {resolved.title}
+                </Text>
+              )}
+              {feedBodyCopy && (
+                <Text
+                  style={styles.feedPostBody}
+                  numberOfLines={3}
+                  pointerEvents="none"
+                >
+                  {feedBodyCopy}
+                </Text>
+              )}
+              {isFeedBodyLong && onOpenReadingView && (
+                <Pressable
+                  onPressIn={handlePressOrigin}
+                  onPress={handleOpenReadMore}
+                  style={({ pressed }) => [
+                    styles.feedPostReadMore,
+                    pressed && styles.pressedSoft,
+                  ]}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Read full post"
+                >
+                  <Text style={styles.feedPostReadMoreText}>See more</Text>
                 </Pressable>
+              )}
+            </View>
+          )}
+
+          {/* 3. Edge-to-Edge Full-Width Media (100% unobstructed, zero side-cropping) */}
+          <View style={[styles.feedPostMediaSeam, { width }]} pointerEvents="box-none">
+            {isVideoDrop ? (
+              <InteractiveVideoPlayer
+                dropId={drop.id}
+                uri={resolved.mediaUrl}
+                backdropGradient={drop.backdropGradient}
+                durationSec={resolved.durationSec}
+                aspectRatio={drop.aspectRatio ?? resolved.aspectRatio}
+                maxWidth={width}
+                maxHeight={feedPostMediaMaxHeight}
+                edgeToEdge
+                showAmbientGlow={false}
+                isActive={isActive}
+                autoplayEnabled={autoplayEnabled}
+                isMuted={isMuted}
+                onToggleMute={onToggleMute}
+                shouldSuppressTap={shouldSuppressTap}
+                onScrubStateChange={onScrubStateChange}
+                onOpenFullscreen={
+                  onOpenFullscreenVideo
+                    ? (snap) => onOpenFullscreenVideo(drop, snap)
+                    : undefined
+                }
+                syncSignal={videoSyncSignal}
+                splashReplayKey={splashReplayKey}
+              />
+            ) : !imageFailed && resolved.mediaUrl ? (
+              <View
+                testID={isAttachedPhoto ? 'attached-photo-frame' : 'standard-photo-frame'}
+                style={[
+                  styles.standardPhotoFrame,
+                  {
+                    width,
+                    height: feedPhotoBox.height,
+                  },
+                ]}
+              >
+                <Animated.View
+                  style={[styles.standardPhotoInner, attachedMediaStyle]}
+                  pointerEvents="none"
+                >
+                  <Image
+                    source={{ uri: resolved.mediaUrl }}
+                    style={[
+                      styles.standardPhotoImage,
+                      Platform.OS === 'web' &&
+                        ({ objectFit: 'contain' } as unknown as ImageStyle),
+                    ]}
+                    resizeMode="contain"
+                    onLoad={handleImageLoad}
+                    onError={handleImageError}
+                  />
+                </Animated.View>
+                {!imageLoaded && (
+                  <Animated.View
+                    style={[styles.shimmerOverlay, shimmerStyle]}
+                    pointerEvents="none"
+                  >
+                    <View style={styles.loadingBadge}>
+                      <View style={styles.loadingDot} />
+                    </View>
+                  </Animated.View>
+                )}
               </View>
             ) : (
-              /* Inside Collection Viewer: keep contributor deduplicated inside bottom dock */
-              <View style={styles.viewerVideoBadgePill} pointerEvents="none">
-                <LandscapeVideoIcon size={12} color={COLORS.coralGlow} />
-                <Text style={styles.viewerVideoBadgeText}>
-                  VIDEO · {attachedDurationLabel}
-                </Text>
+              <View
+                style={[
+                  styles.feedPostFallbackStage,
+                  { width, height: Math.min(260, feedPostMediaMaxHeight) },
+                ]}
+                pointerEvents="none"
+              >
+                <CameraIcon size={26} color={COLORS.coralGlow} />
+                <Text style={styles.fallbackFrameText}>Photo Frame</Text>
               </View>
             )}
+          </View>
 
-            <View style={styles.videoActionBtnRow} pointerEvents="box-none">
+          {/* 4. Clean Horizontal Instagram / Facebook Action Bar Directly Below Media */}
+          <View
+            testID="feed-post-action-bar"
+            style={styles.feedPostActionBar}
+            pointerEvents="box-none"
+          >
+            <View style={styles.feedPostActionLeft} pointerEvents="box-none">
               <Pressable
                 onPress={() => {
                   if (!onToggleSpark || shouldSuppressTap?.()) return;
@@ -759,30 +924,30 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
                   onToggleSpark();
                 }}
                 disabled={!onToggleSpark}
+                hitSlop={8}
                 style={({ pressed }) => [
-                  styles.videoSparkPill,
-                  isSparked && styles.videoSparkPillActive,
+                  styles.feedPostActionBtn,
                   pressed && styles.pressedSoft,
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={`Spark video, ${resolvedSparkCount} sparks`}
+                accessibilityLabel={`Spark drop, ${resolvedSparkCount} sparks`}
                 accessibilityState={{ selected: isSparked }}
               >
-                <Animated.View style={[styles.videoSparkInner, videoSparkAnimStyle]}>
+                <Animated.View style={videoSparkAnimStyle}>
                   <SparkIcon
-                    size={15}
+                    size={21}
                     color={isSparked ? COLORS.coral : COLORS.white}
                     filled={isSparked}
                   />
-                  <Text
-                    style={[
-                      styles.videoSparkCountText,
-                      isSparked && styles.videoSparkCountActive,
-                    ]}
-                  >
-                    {displaySparkLabel}
-                  </Text>
                 </Animated.View>
+                <Text
+                  style={[
+                    styles.feedPostActionCount,
+                    isSparked && styles.feedPostActionCountActive,
+                  ]}
+                >
+                  {displaySparkLabel}
+                </Text>
               </Pressable>
 
               {onOpenComments && !isPreview && (
@@ -792,96 +957,95 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
                     triggerLightHaptic();
                     onOpenComments(drop);
                   }}
+                  hitSlop={8}
                   style={({ pressed }) => [
-                    styles.videoThreadPill,
+                    styles.feedPostActionBtn,
                     pressed && styles.pressedSoft,
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel={`Open comments, ${commentCount} ${commentCount === 1 ? 'comment' : 'comments'}`}
                 >
-                  <View style={styles.videoThreadIconWrap} pointerEvents="none">
-                    <ThreadIcon size={15} color={COLORS.white} />
-                  </View>
-                  <Text style={styles.videoSparkCountText}>
+                  <ThreadIcon size={20} color={COLORS.white} />
+                  <Text style={styles.feedPostActionCount}>
                     {displayCommentLabel}
                   </Text>
                 </Pressable>
               )}
 
-              {!isCollectionViewer && onShareDropOrCta && (
+              {!isCollectionViewer && !isPreview && onShareDropOrCta && (
                 <Pressable
                   onPress={() => {
                     if (shouldSuppressTap?.()) return;
                     triggerLightHaptic();
                     onShareDropOrCta();
                   }}
+                  hitSlop={8}
                   style={({ pressed }) => [
-                    styles.videoCircleActionBtn,
+                    styles.feedPostActionBtn,
                     pressed && styles.pressedSoft,
                   ]}
                   accessibilityRole="button"
-                  accessibilityLabel="Share video"
+                  accessibilityLabel="Share drop"
                 >
-                  <ShareIcon size={16} color={COLORS.white} />
+                  <ShareIcon size={20} color={COLORS.white} />
                 </Pressable>
               )}
+            </View>
 
-              {onOpenDropMenu && (isCollectionViewer || isOwnDrop) && (
+            <View style={styles.feedPostActionRight} pointerEvents="box-none">
+              {isCollectionViewer && isVideoDrop && (
+                <Text style={styles.feedPostDurationTag} pointerEvents="none">
+                  {attachedDurationLabel}
+                </Text>
+              )}
+              {isCollectionViewer && onOpenDropMenu && (
                 <Pressable
                   onPress={() => {
                     if (shouldSuppressTap?.()) return;
                     triggerLightHaptic();
                     onOpenDropMenu();
                   }}
+                  hitSlop={8}
                   style={({ pressed }) => [
-                    styles.videoCircleActionBtn,
+                    styles.feedPostMoreBtn,
                     pressed && styles.pressedSoft,
                   ]}
                   accessibilityRole="button"
-                  accessibilityLabel="Video options menu"
+                  accessibilityLabel="Drop options menu"
                 >
-                  <MoreHorizontalIcon size={16} color={COLORS.white} />
+                  <MoreHorizontalIcon size={18} color={COLORS.zincLight} />
                 </Pressable>
               )}
             </View>
           </View>
 
-          {/* 3. Full-Width Frameless Title + Description / Caption (clamped 2–3 lines + Read more) */}
-          {hasVideoDescription && (
-            <View style={styles.videoDescriptionBlock} pointerEvents="box-none">
-              {resolved.title && (
-                <Text
-                  style={styles.videoDescTitle}
-                  numberOfLines={1}
-                  pointerEvents="none"
-                >
-                  {resolved.title}
-                </Text>
-              )}
-
-              {videoDescriptionCopy && (
-                <Text
-                  style={styles.videoDescBody}
-                  numberOfLines={3}
-                  pointerEvents="none"
-                >
-                  {videoDescriptionCopy}
-                </Text>
-              )}
-
-              {isVideoDescLong && onOpenReadingView && (
+          {/* 5. Inline Instagram-Style Caption Directly Below Action Bar */}
+          {hasFeedCaption && feedCaptionCopy && (
+            <View
+              testID="feed-post-caption"
+              style={styles.feedPostCaptionWrap}
+              pointerEvents="box-none"
+            >
+              <Text
+                style={styles.feedPostCaptionText}
+                numberOfLines={2}
+                pointerEvents="none"
+              >
+                {feedCaptionCopy}
+              </Text>
+              {isFeedCaptionLong && onOpenReadingView && (
                 <Pressable
                   onPressIn={handlePressOrigin}
                   onPress={handleOpenReadMore}
                   style={({ pressed }) => [
-                    styles.videoReadMoreBtn,
+                    styles.feedPostReadMore,
                     pressed && styles.pressedSoft,
                   ]}
                   hitSlop={8}
                   accessibilityRole="button"
-                  accessibilityLabel="Read full description"
+                  accessibilityLabel="Read full caption"
                 >
-                  <Text style={styles.readMoreText}>Read more</Text>
+                  <Text style={styles.feedPostReadMoreText}>more</Text>
                 </Pressable>
               )}
             </View>
@@ -890,7 +1054,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
       )}
 
       {/* ==================================================================== */}
-      {/* LAYOUT B: Full-Bleed Photo / 10s Reel + Optional Light Caption       */}
+      {/* LAYOUT B: Full-Bleed 10s Reel (9:16 Immersive — Unchanged)           */}
       {/* ==================================================================== */}
       {isFullBleedMedia && resolved.mediaUrl && !imageFailed && (
         <Animated.View
@@ -1044,9 +1208,9 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
       )}
 
       {/* ==================================================================== */}
-      {/* LAYOUT C: Status Text + Attached Photo or 10s Reel (Text-First)      */}
+      {/* LAYOUT C: Status Text + Attached 10s Reel (Text-First)               */}
       {/* ==================================================================== */}
-      {resolved.layout === 'text_with_media' && !isVideoDrop && (
+      {resolved.layout === 'text_with_media' && !isFeedMediaPost && (
         <View
           style={[
             styles.textWithMediaZone,
@@ -1112,11 +1276,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
                   pressed && onOpenMediaPreview && styles.pressedMediaFrame,
                 ]}
                 accessibilityRole={onOpenMediaPreview ? 'button' : 'none'}
-                accessibilityLabel={
-                  resolved.mediaType === 'reel'
-                    ? 'Preview attached 10 second reel'
-                    : 'Preview attached photo'
-                }
+                accessibilityLabel="Preview attached 10 second reel"
               >
                 {!imageFailed ? (
                   <Animated.View
@@ -1164,8 +1324,8 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
         </View>
       )}
 
-      {/* Soft bottom dark gradient scrim for Contributor Tag, Rail, and Hero CTA legibility */}
-      {!isVideoDrop && (
+      {/* Soft bottom dark gradient scrim for full-bleed Reels, Stories & text posts */}
+      {!isFeedMediaPost && (
         <LinearGradient
           colors={[
             'rgba(9, 9, 11, 0)',
@@ -1224,7 +1384,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
         </View>
       )}
 
-      {/* Media-First Light Bottom Caption (max 2 lines + ... more) */}
+      {/* Media-First Light Bottom Caption (Full-Bleed Reels only; Photo/Video captions live below their action bar) */}
       {isFullBleedMedia && resolved.caption && (
         <View
           style={[
@@ -1261,8 +1421,8 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
         </View>
       )}
 
-      {/* Contributor chrome lives in Video's horizontal strip or Collection Viewer's dock */}
-      {!isCollectionViewer && !isVideoDrop && (
+      {/* Contributor chrome lives in the Feed Post header or Collection Viewer's dock */}
+      {!isCollectionViewer && !isFeedMediaPost && (
         <View
           style={[styles.contributorRow, { bottom: contributorBottom }]}
           pointerEvents="box-none"
@@ -1700,6 +1860,188 @@ const styles = StyleSheet.create({
   attachedStatusBodyCompact: {
     fontSize: 15,
     lineHeight: 22,
+  },
+  // Unified Instagram / Facebook-style Feed Post (Standard Photo & Video)
+  feedPostColumn: {
+    flex: 1,
+    width: '100%',
+    justifyContent: 'center',
+    backgroundColor: '#09090B',
+  },
+  feedPostHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+    gap: 10,
+  },
+  feedPostAuthorTap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    minWidth: 0,
+  },
+  feedPostAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    flexShrink: 0,
+  },
+  feedPostAvatarText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12.5,
+    color: COLORS.white,
+  },
+  feedPostAuthorMeta: {
+    flex: 1,
+    minWidth: 0,
+  },
+  feedPostHandle: {
+    fontFamily: FONTS.bold,
+    fontSize: 14,
+    lineHeight: 18,
+    color: COLORS.white,
+    letterSpacing: -0.1,
+  },
+  feedPostSubmeta: {
+    fontFamily: FONTS.regular,
+    fontSize: 11.5,
+    lineHeight: 15,
+    color: COLORS.zincMuted,
+  },
+  feedPostHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  feedPostMoreBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  feedPostTextAbove: {
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+  },
+  feedPostTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 16.5,
+    lineHeight: 22,
+    color: COLORS.white,
+    letterSpacing: -0.15,
+    marginBottom: 4,
+  },
+  feedPostBody: {
+    fontFamily: FONTS.regular,
+    fontSize: 14.5,
+    lineHeight: 20.5,
+    color: 'rgba(255, 255, 255, 0.92)',
+  },
+  feedPostMediaSeam: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderLeftWidth: 0,
+    borderRightWidth: 0,
+    borderRadius: 0,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: '#09090B',
+    overflow: 'hidden',
+  },
+  feedPostFallbackStage: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#101014',
+    gap: 8,
+  },
+  feedPostActionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 4,
+    minHeight: 44,
+  },
+  feedPostActionLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 20,
+  },
+  feedPostActionRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  feedPostActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 32,
+  },
+  feedPostActionCount: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 13.5,
+    color: COLORS.white,
+    fontVariant: ['tabular-nums'],
+  },
+  feedPostActionCountActive: {
+    color: COLORS.coralGlow,
+  },
+  feedPostDurationTag: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    color: COLORS.zincMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  feedPostCaptionWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 2,
+    paddingBottom: 4,
+  },
+  feedPostCaptionText: {
+    fontFamily: FONTS.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: 'rgba(255, 255, 255, 0.88)',
+  },
+  feedPostReadMore: {
+    alignSelf: 'flex-start',
+    paddingTop: 3,
+    paddingBottom: 2,
+    paddingRight: 12,
+  },
+  feedPostReadMoreText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 13,
+    color: COLORS.zincMuted,
+  },
+  standardPhotoFrame: {
+    borderRadius: 0,
+    borderWidth: 0,
+    marginHorizontal: 0,
+    paddingHorizontal: 0,
+    overflow: 'hidden',
+    backgroundColor: '#09090B',
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  standardPhotoInner: {
+    width: '100%',
+    height: '100%',
+  },
+  standardPhotoImage: {
+    width: '100%',
+    height: '100%',
   },
   attachedMediaFrame: {
     marginTop: 12,
