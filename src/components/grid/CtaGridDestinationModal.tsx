@@ -47,6 +47,7 @@ import {
   formatSparkCount,
 } from '../../utils/format';
 import {
+  canCurrentUserDrop,
   getChannelDropAccess,
   getDropAccessRestrictionReason,
 } from '../../utils/dropAccess';
@@ -447,7 +448,12 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
             limitState.isClosed ||
             closedLoomIds?.includes(channel.id) === true;
           const isArchitect = channel.architectHandle === currentUserHandle;
-          const canDrop = eligibility === 'eligible' && !isWindowClosed;
+          const canDrop = canCurrentUserDrop({
+            channel,
+            currentUserHandle,
+            followedCreators,
+            isClosed: isWindowClosed,
+          });
           const dockPaddingBottom = Math.max(insets.bottom, 12) + 8;
           const pinnedDockHeight =
             (eligibility === 'invite_only' ? 76 : 84) + dockPaddingBottom;
@@ -891,7 +897,7 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
                 label={getClosedPillLabel(channel)}
                 onPress={() => onWindowClosedPress?.(channel)}
               />
-            ) : eligibility === 'eligible' ? (
+            ) : canDrop ? (
               <>
                 <SmoothPressable
                   onPress={() => {
@@ -961,6 +967,7 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
             ) : (
               <GlassSurface borderRadius={20} style={styles.inviteDockCard}>
                 <Pressable
+                  testID="grid-invite-only-dock"
                   onPress={() => {
                     triggerLightHaptic();
                     onOpenAccessInfo(channel);
@@ -970,17 +977,25 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
                     pressed && styles.pressedSoft,
                   ]}
                   accessibilityRole="button"
-                  accessibilityLabel="Invite-only drops details"
+                  accessibilityLabel={
+                    dropAccess === 'following'
+                      ? 'People architect follows drop access details'
+                      : 'Invite-only drops details'
+                  }
                 >
                   <View style={styles.inviteLockCircle}>
                     <LockIcon size={14} color={COLORS.zincLight} />
                   </View>
                   <View style={styles.inviteTextCol}>
                     <Text style={styles.inviteDockTitle} numberOfLines={1}>
-                      Invite-only drops
+                      {dropAccess === 'following'
+                        ? `People ${channel.architectHandle} follows`
+                        : 'Invite-only drops'}
                     </Text>
                     <Text style={styles.inviteDockSub} numberOfLines={1}>
-                      See selected droppers · Public to watch
+                      {dropAccess === 'following'
+                        ? 'Restricted dropping · Public to watch'
+                        : 'See selected droppers · Public to watch'}
                     </Text>
                   </View>
                 </Pressable>

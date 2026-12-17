@@ -42,6 +42,7 @@ import {
   VideoSyncSignal,
 } from '../components/common/InteractiveVideoPlayer';
 import { SignalWaveIcon } from '../components/icons/LoomIcons';
+import { canCurrentUserDrop } from '../utils/dropAccess';
 import { resolveDropContent } from '../utils/dropContent';
 import { triggerLightHaptic, triggerSelectionHaptic } from '../utils/haptics';
 import { getLoomLimitState } from '../utils/urgency';
@@ -1286,12 +1287,20 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
   const isActiveWindowClosed =
     activeLimitState?.isClosed === true ||
     (activeChannel ? closedLoomIds?.includes(activeChannel.id) === true : false);
+  const canDropIntoActiveLoom = activeChannel
+    ? canCurrentUserDrop({
+        channel: activeChannel,
+        currentUserHandle,
+        followedCreators,
+        isClosed: isActiveWindowClosed,
+      })
+    : false;
 
   const handleQuickDropHeroAction = useCallback(() => {
-    if (!activeChannel || isActiveWindowClosed) return;
+    if (!activeChannel || !canDropIntoActiveLoom) return;
     triggerLightHaptic();
     onRequestQuickDrop?.(activeChannel);
-  }, [activeChannel, isActiveWindowClosed, onRequestQuickDrop]);
+  }, [activeChannel, canDropIntoActiveLoom, onRequestQuickDrop]);
 
   // Pure Loom title only — no counts or status text inside the primary CTA.
   const heroActionLabel = activeChannel?.title ?? '';
@@ -1473,7 +1482,7 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
             momentumText={heroMomentumText}
             onPress={handleOpenHeroAction}
             onQuickDrop={
-              onRequestQuickDrop && !isActiveWindowClosed
+              onRequestQuickDrop && canDropIntoActiveLoom
                 ? handleQuickDropHeroAction
                 : undefined
             }

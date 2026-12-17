@@ -1,9 +1,27 @@
 import { CtaChannel, DropAccessMode } from '../types/loom';
+import { getLoomLimitState } from './urgency';
 
 export type DropAccessEligibility =
   | 'eligible'
   | 'followers_required'
   | 'invite_only';
+
+export interface CanCurrentUserDropParams {
+  channel: CtaChannel;
+  currentUserHandle: string | null;
+  followedCreators: readonly string[];
+  /** Optional pre-computed closed/full state (avoids duplicate limit checks). */
+  isClosed?: boolean;
+  /** Optional central closed-loom ID list for synchronous expiry parity. */
+  closedLoomIds?: readonly string[];
+  now?: number;
+}
+
+function normalizeHandle(handle: string | null | undefined): string | null {
+  if (!handle) return null;
+  const trimmed = handle.trim().toLowerCase();
+  return trimmed.length > 0 ? trimmed : null;
+}
 
 export function getChannelDropAccess(channel: CtaChannel): DropAccessMode {
   return channel.dropAccess ?? 'everyone';
@@ -12,41 +30,69 @@ export function getChannelDropAccess(channel: CtaChannel): DropAccessMode {
 export function canUserDropIntoLoom(
   channel: CtaChannel,
   currentUserHandle: string | null,
-  followedCreators: string[],
+  followedCreators: readonly string[],
 ): boolean {
-  if (currentUserHandle && channel.architectHandle === currentUserHandle) {
-    return true;
-  }
-
   const access = getChannelDropAccess(channel);
   if (access === 'everyone') {
     return true;
   }
 
+  const normalizedUser = normalizeHandle(currentUserHandle);
+  if (!normalizedUser) {
+    return false;
+  }
+
+  const normalizedArchitect = normalizeHandle(channel.architectHandle);
+  if (normalizedArchitect && normalizedUser === normalizedArchitect) {
+    return true;
+  }
+
   if (access === 'followers') {
-    return (
-      Boolean(currentUserHandle) &&
-      followedCreators.includes(channel.architectHandle)
+    return Boolean(
+      normalizedArchitect &&
+        followedCreators.some((h) => normalizeHandle(h) === normalizedArchitect),
     );
   }
 
-  if (access === 'following') {
-    return (
-      currentUserHandle !== null &&
-      (channel.allowedDroppers ?? []).includes(currentUserHandle)
-    );
-  }
-
-  return (
-    currentUserHandle !== null &&
-    (channel.allowedDroppers ?? []).includes(currentUserHandle)
+  // 'selected' (Invite Only), 'following' (People I follow), or any restricted tier:
+  // fail closed unless the signed-in user is explicitly in allowedDroppers.
+  return (channel.allowedDroppers ?? []).some(
+    (h) => normalizeHandle(h) === normalizedUser,
   );
+}
+
+/**
+ * Single shared permission helper controlling whether the current user may drop
+ * into a Loom (used by Home Feed Quick Drop `+`, CTA Grid Destination, and drop handlers).
+ * - Closed (time expired) or Full (cap reached) -> false.
+ * - Everyone / Open -> true (including Guests so tapping triggers JIT Auth).
+ * - Invite Only ('selected') / People I follow ('following') -> true ONLY if
+ *   signed in AND Architect or explicitly invited in `allowedDroppers`.
+ * - Followers ('followers') -> true ONLY if signed in AND Architect or follows Architect.
+ */
+export function canCurrentUserDrop({
+  channel,
+  currentUserHandle,
+  followedCreators,
+  isClosed,
+  closedLoomIds,
+  now,
+}: CanCurrentUserDropParams): boolean {
+  const windowClosed =
+    isClosed ??
+    (getLoomLimitState(channel, now).isClosed ||
+      closedLoomIds?.includes(channel.id) === true);
+  if (windowClosed) {
+    return false;
+  }
+
+  return canUserDropIntoLoom(channel, currentUserHandle, followedCreators);
 }
 
 export function getDropAccessRestrictionReason(
   channel: CtaChannel,
   currentUserHandle: string | null,
-  followedCreators: string[],
+  followedCreators: readonly string[],
 ): DropAccessEligibility {
   if (canUserDropIntoLoom(channel, currentUserHandle, followedCreators)) {
     return 'eligible';

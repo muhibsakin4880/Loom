@@ -94,7 +94,7 @@ import { DropReadingModal } from './src/components/feed/DropReadingModal';
 import { ToastBanner, ToastPayload } from './src/components/feed/ToastBanner';
 import { CommentsSheetModal } from './src/components/comments/CommentsSheetModal';
 import {
-  canUserDropIntoLoom,
+  canCurrentUserDrop,
   formatDropAccessSelectorLabel,
   getChannelDropAccess,
 } from './src/utils/dropAccess';
@@ -663,24 +663,23 @@ function LoomAppContent() {
         showToast({ message: getClosedToastMessage(channel) }, 2600);
         return;
       }
-      if (!user) {
-        if (getChannelDropAccess(channel) === 'selected') {
-          setAccessInfoChannelId(channel.id);
-          return;
-        }
-        if (getChannelDropAccess(channel) === 'followers') {
-          handleFollowToDrop(channel);
-          return;
-        }
-        setPendingAuthAction({ type: 'drop', channel, initialMediaPicker });
-        return;
-      }
-      if (!canUserDropIntoLoom(channel, user.handle, followedCreators)) {
+      if (
+        !canCurrentUserDrop({
+          channel,
+          currentUserHandle: user?.handle ?? null,
+          followedCreators,
+          isClosed: false,
+        })
+      ) {
         if (getChannelDropAccess(channel) === 'followers') {
           handleFollowToDrop(channel);
         } else {
           setAccessInfoChannelId(channel.id);
         }
+        return;
+      }
+      if (!user) {
+        setPendingAuthAction({ type: 'drop', channel, initialMediaPicker });
         return;
       }
       setQuickDropPicker(initialMediaPicker);
