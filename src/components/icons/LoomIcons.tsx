@@ -928,3 +928,119 @@ export const PulseWaveIcon: React.FC<IconProps> = ({
     )}
   </Svg>
 );
+
+export const EditPencilIcon: React.FC<IconProps> = ({
+  size = 18,
+  color = COLORS.white,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M15.6 5.2L18.8 8.4L8.6 18.6L4.6 19.4L5.4 15.4L15.6 5.2Z"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <Path
+      d="M13.3 7.5L16.5 10.7"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+    />
+  </Svg>
+);
+
+export const LogOutIcon: React.FC<IconProps> = ({
+  size = 18,
+  color = COLORS.white,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M14.5 7.5V5.8C14.5 4.8 13.7 4 12.7 4H6.2C5.2 4 4.4 4.8 4.4 5.8V18.2C4.4 19.2 5.2 20 6.2 20H12.7C13.7 20 14.5 19.2 14.5 18.2V16.5"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <Path
+      d="M10 12H20M20 12L17 9M20 12L17 15"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const MoonIcon: React.FC<IconProps> = ({
+  size = 18,
+  color = COLORS.white,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M19.4 14.8A7.6 7.6 0 0 1 9.2 4.6a7.8 7.8 0 1 0 10.2 10.2Z"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const ShieldIcon: React.FC<IconProps> = ({
+  size = 18,
+  color = COLORS.white,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M12 3.4L18.8 6.1V11.6C18.8 15.8 15.9 19.2 12 20.6C8.1 19.2 5.2 15.8 5.2 11.6V6.1L12 3.4Z"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <Path
+      d="M9.4 12.1L11.2 13.9L14.8 10.1"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const BanIcon: React.FC<IconProps> = ({
+  size = 18,
+  color = COLORS.white,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Circle cx={12} cy={12} r={8.2} stroke={color} strokeWidth={1.8} />
+    <Path
+      d="M6.4 6.4L17.6 17.6"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+    />
+  </Svg>
+);
+
+export const EyeOffIcon: React.FC<IconProps> = ({
+  size = 18,
+  color = COLORS.white,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M3.6 3.6L20.4 20.4"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+    />
+    <Path
+      d="M10.4 6.2C10.9 6.07 11.45 6 12 6C16.4 6 19.8 9.2 21 12C20.48 13.22 19.6 14.5 18.4 15.56M14.7 17.62C13.86 17.87 12.95 18 12 18C7.6 18 4.2 14.8 3 12C3.78 10.2 5.26 8.4 7.3 7.26"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);

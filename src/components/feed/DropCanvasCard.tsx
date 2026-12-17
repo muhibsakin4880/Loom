@@ -62,6 +62,8 @@ interface DropCanvasCardProps {
   isActive: boolean;
   /** True when this slide is selected even if paused by an overlay; defaults to isActive. */
   isSelectedSlide?: boolean;
+  /** When false (Autoplay Off), Video/Reel/Story start paused on frame 1 until tapped. */
+  autoplayEnabled?: boolean;
   isMuted: boolean;
   onToggleMute: () => void;
   /** Tighter bottom positioning when rendered inside the Quick Drop / Seed review modal */
@@ -104,6 +106,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
   navHeight,
   isActive,
   isSelectedSlide,
+  autoplayEnabled = true,
   isMuted,
   onToggleMute,
   isPreview = false,
@@ -132,7 +135,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
   const [imageFailed, setImageFailed] = useState(false);
 
   // Interactive tap-to-pause / play state for Full-Bleed Reel Drops
-  const [isPaused, setIsPaused] = useState(false);
+  const [isPaused, setIsPaused] = useState(!autoplayEnabled);
   const [reelElapsedMs, setReelElapsedMs] = useState(0);
   const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
   const [morphingFollowCheck, setMorphingFollowCheck] = useState(false);
@@ -173,14 +176,24 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
   const reelDurationMs = reelDurationSec * 1000;
   const lastTickRef = useRef<number>(Date.now());
 
-  // Reset image loading & pause state when drop id changes
+  // Reset image loading & pause state when drop id or autoplay setting changes
   useEffect(() => {
     setImageLoaded(false);
     setImageFailed(false);
-    setIsPaused(false);
+    setIsPaused(!autoplayEnabled);
     setReelElapsedMs(0);
     imageOpacity.value = 0;
   }, [drop.id, imageOpacity]);
+
+  // React immediately when user toggles Autoplay & Data Saver in Settings
+  const resolvedSelected = isSelectedSlide ?? isActive;
+  useEffect(() => {
+    if (!autoplayEnabled) {
+      setIsPaused(true);
+    } else if (resolvedSelected) {
+      setIsPaused(false);
+    }
+  }, [autoplayEnabled, resolvedSelected]);
 
   // Spark spring bounce for horizontal Video action bar
   useEffect(() => {
@@ -243,10 +256,10 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
   // Reset Reel clock cleanly when replaying the launch splash
   useEffect(() => {
     if (splashReplayKey > 0) {
-      setIsPaused(false);
+      setIsPaused(!autoplayEnabled);
       setReelElapsedMs(0);
     }
-  }, [splashReplayKey]);
+  }, [autoplayEnabled, splashReplayKey]);
 
   // Shimmer skeleton animation for Photo / Reel while image loads
   useEffect(() => {
@@ -584,6 +597,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
           bottomCaptionOffset={storyCaptionBottom}
           isSelectedDrop={isSelectedSlide ?? isActive}
           isPlaying={isActive}
+          autoplayEnabled={autoplayEnabled}
           shouldSuppressTap={shouldSuppressTap}
           splashReplayKey={splashReplayKey}
           onFrameChange={onStoryFrameChange}
@@ -620,6 +634,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
             edgeToEdge
             showAmbientGlow
             isActive={isActive}
+            autoplayEnabled={autoplayEnabled}
             isMuted={isMuted}
             onToggleMute={onToggleMute}
             shouldSuppressTap={shouldSuppressTap}

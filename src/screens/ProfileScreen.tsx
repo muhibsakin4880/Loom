@@ -72,6 +72,7 @@ interface ProfileScreenProps {
   followedCreators: string[];
   tunedInLoomIds: string[];
   isEmptyPreview: boolean;
+  showStreakOnProfile?: boolean;
   currentUserStreak?: UserStreakState | null;
   closedLoomIds?: string[];
   onCountdownExpire?: () => void;
@@ -103,6 +104,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = React.memo(({
   followedCreators,
   tunedInLoomIds,
   isEmptyPreview,
+  showStreakOnProfile = true,
   currentUserStreak = null,
   closedLoomIds,
   onCountdownExpire,
@@ -207,9 +209,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = React.memo(({
   const followedCount = !user || isEmptyPreview ? 0 : followedCreators.length;
   const reachCount = insights ? insights.totalReach : 0;
   const showStreakWarning =
-    !isEmptyPreview && isStreakAtRisk(currentUserStreak);
+    showStreakOnProfile && !isEmptyPreview && isStreakAtRisk(currentUserStreak);
   const hasNoStreak =
-    !isEmptyPreview && (currentUserStreak?.streakDays ?? 0) === 0;
+    showStreakOnProfile &&
+    !isEmptyPreview &&
+    (currentUserStreak?.streakDays ?? 0) === 0;
 
   const tileWidth = Math.floor((width - 32 - 10) / 2);
   const isCompactWidth = width < 380;
@@ -233,11 +237,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = React.memo(({
           </View>
 
           <Pressable
+            testID="profile-settings-btn"
             onPress={() => {
               triggerLightHaptic();
               onOpenSettings();
             }}
-            style={styles.iconActionBtn}
+            style={({ pressed }) => [
+              styles.iconActionBtn,
+              pressed && { opacity: 0.72 },
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Profile settings"
           >
@@ -311,11 +319,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = React.memo(({
           </Pressable>
 
           <Pressable
+            testID="profile-settings-btn"
             onPress={() => {
               triggerLightHaptic();
               onOpenSettings();
             }}
-            style={styles.iconActionBtn}
+            style={({ pressed }) => [
+              styles.iconActionBtn,
+              pressed && { opacity: 0.72 },
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Profile settings"
           >
@@ -360,7 +372,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = React.memo(({
 
             <View style={styles.identityMeta}>
               <View style={styles.nameBadgeRow}>
-                <Text style={styles.displayNameText} numberOfLines={1}>
+                <Text
+                  testID="profile-display-name"
+                  style={styles.displayNameText}
+                  numberOfLines={1}
+                >
                   {user.displayName ?? 'Arif Hasan'}
                 </Text>
                 {myLooms.length > 0 && (
@@ -371,13 +387,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = React.memo(({
               </View>
 
               <View style={styles.handleStreakRow}>
-                <Text style={styles.metaLocationText} numberOfLines={1}>
+                <Text
+                  testID="profile-handle-location"
+                  style={styles.metaLocationText}
+                  numberOfLines={1}
+                >
                   {user.handle} · {user.city}
                 </Text>
-                <StreakFlame days={currentUserStreak?.streakDays ?? 0} />
+                {showStreakOnProfile && (
+                  <StreakFlame days={currentUserStreak?.streakDays ?? 0} />
+                )}
               </View>
 
               <Text
+                testID="profile-tagline"
                 style={[
                   styles.taglineText,
                   isCompactWidth && styles.taglineTextCompact,

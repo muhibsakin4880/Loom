@@ -49,7 +49,61 @@ export interface StoryFrame {
 
 export type CtaCategory = 'Trending' | 'Fun' | 'Lifestyle' | 'Opinion' | 'City';
 
-export type DropAccessMode = 'everyone' | 'followers' | 'selected';
+export type DropAccessMode = 'everyone' | 'followers' | 'following' | 'selected';
+
+export type DefaultDropAccessSetting = 'everyone' | 'followers' | 'following';
+
+export type DefaultCommentsSetting = 'everyone' | 'followers' | 'off';
+
+export type AutoplaySetting = 'always' | 'wifi' | 'off';
+
+export interface UserSettings {
+  defaultDropAccess: DefaultDropAccessSetting;
+  defaultComments: DefaultCommentsSetting;
+  showStreakOnProfile: boolean;
+  urgencyAlerts: {
+    streakAtRisk: boolean;
+    flashClosing: boolean;
+    pulseCooling: boolean;
+  };
+  socialNotifications: {
+    sparks: boolean;
+    comments: boolean;
+    tunedInDrops: boolean;
+    newFollowers: boolean;
+  };
+  quietHoursEnabled: boolean;
+  quietHoursLabel: string;
+  startMuted: boolean;
+  autoplayMode: AutoplaySetting;
+  hapticsEnabled: boolean;
+  blockedHandles: string[];
+  hiddenLoomIds: string[];
+}
+
+export const DEFAULT_USER_SETTINGS: UserSettings = {
+  defaultDropAccess: 'everyone',
+  defaultComments: 'everyone',
+  showStreakOnProfile: true,
+  urgencyAlerts: {
+    streakAtRisk: true,
+    flashClosing: true,
+    pulseCooling: true,
+  },
+  socialNotifications: {
+    sparks: true,
+    comments: true,
+    tunedInDrops: true,
+    newFollowers: true,
+  },
+  quietHoursEnabled: false,
+  quietHoursLabel: '11:00 PM – 8:00 AM',
+  startMuted: true,
+  autoplayMode: 'always',
+  hapticsEnabled: true,
+  blockedHandles: ['@kenji.cuts'],
+  hiddenLoomIds: ['cta-studio'],
+};
 
 export type CommentMediaType = 'photo' | 'gif' | null;
 
@@ -127,6 +181,8 @@ export interface DropItem {
   readTimeLabel?: string;
   // Plain comments (flat, text / photo / GIF)
   comments?: DropComment[];
+  /** Comment access rule stamped from userSettings.defaultComments on creation. */
+  commentAccess?: DefaultCommentsSetting;
 }
 
 export interface CtaChannel {

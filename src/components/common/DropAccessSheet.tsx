@@ -62,6 +62,12 @@ const ACCESS_OPTIONS: {
     Icon: UsersIcon,
   },
   {
+    mode: 'following',
+    title: 'People I follow',
+    subtitle: 'Only creators you follow can add drops.',
+    Icon: UsersIcon,
+  },
+  {
     mode: 'selected',
     title: 'Selected followers',
     subtitle: 'Handpick specific followers from your follower list.',

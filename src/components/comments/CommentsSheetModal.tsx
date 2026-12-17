@@ -58,6 +58,8 @@ export interface CommentsTargetEntry {
 interface CommentsSheetModalProps {
   entry: CommentsTargetEntry | null;
   insets: EdgeInsets;
+  currentUserHandle?: string | null;
+  followedCreators?: string[];
   isHigherModalOpen: boolean;
   /** Incremented by the parent after a comment is published. */
   publishedSignal: number;
@@ -237,6 +239,8 @@ export const CommentsSheetModal: React.FC<CommentsSheetModalProps> =
     ({
       entry: propEntry,
       insets,
+      currentUserHandle = null,
+      followedCreators = [],
       isHigherModalOpen,
       publishedSignal,
       onClose,
@@ -269,7 +273,19 @@ export const CommentsSheetModal: React.FC<CommentsSheetModalProps> =
         [activeEntry],
       );
       const gifs = useMemo(() => filterGifReactions(gifQuery), [gifQuery]);
-      const canSend = text.trim().length > 0 || Boolean(staged?.mediaUrl);
+      const commentAccess = activeEntry?.drop.commentAccess ?? 'everyone';
+      const isDropAuthor =
+        Boolean(currentUserHandle) &&
+        activeEntry?.drop.author.handle === currentUserHandle;
+      const isCommentsOff = commentAccess === 'off';
+      const isFollowersOnlyBlocked =
+        commentAccess === 'followers' &&
+        !isDropAuthor &&
+        (!currentUserHandle ||
+          !followedCreators.includes(activeEntry?.drop.author.handle ?? ''));
+      const canComment = !isCommentsOff && !isFollowersOnlyBlocked;
+      const canSend =
+        canComment && (text.trim().length > 0 || Boolean(staged?.mediaUrl));
 
       useEffect(() => {
         if (visible && propEntry && lastDropIdRef.current !== propEntry.drop.id) {
@@ -563,7 +579,7 @@ export const CommentsSheetModal: React.FC<CommentsSheetModalProps> =
                   </ScrollView>
                 ) : null}
 
-                {/* Composer */}
+                {/* Composer (or calm access notice when comments are restricted) */}
                 <KeyboardAvoidingView
                   behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                   style={[
@@ -571,6 +587,18 @@ export const CommentsSheetModal: React.FC<CommentsSheetModalProps> =
                     { paddingBottom: Math.max(insets.bottom, 8) + 4 },
                   ]}
                 >
+                  {!canComment ? (
+                    <View
+                      testID="comments-restricted-banner"
+                      style={styles.restrictedBanner}
+                    >
+                      <Text style={styles.restrictedBannerText}>
+                        {isCommentsOff
+                          ? 'Comments are turned off for this Drop.'
+                          : `Only followers of ${activeEntry.drop.author.handle} can comment.`}
+                      </Text>
+                    </View>
+                  ) : (
                   <View style={styles.composerRow}>
                     <Pressable
                       onPress={stagePhoto}
@@ -629,6 +657,7 @@ export const CommentsSheetModal: React.FC<CommentsSheetModalProps> =
                       <SendArrowIcon size={16} color={COLORS.white} />
                     </Pressable>
                   </View>
+                  )}
                   <View style={styles.homeIndicator} />
                 </KeyboardAvoidingView>
 
@@ -929,6 +958,23 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.coral,
   },
   sendBtnDisabled: { backgroundColor: 'rgba(255, 79, 43, 0.28)' },
+  restrictedBanner: {
+    minHeight: 42,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  restrictedBannerText: {
+    fontFamily: FONTS.medium,
+    fontSize: 12.5,
+    color: COLORS.zincMuted,
+    textAlign: 'center',
+  },
   homeIndicator: {
     alignSelf: 'center',
     width: 108,

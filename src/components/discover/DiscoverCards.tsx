@@ -74,6 +74,7 @@ export const LoomCatalogueCard: React.FC<LoomCatalogueCardProps> = React.memo(({
     channel.title;
 
   const isFollowersOnly = channel.dropAccess === 'followers';
+  const isFollowingOnly = channel.dropAccess === 'following';
   const isInviteOnly = channel.dropAccess === 'selected';
   const isCompactGrid = !isRail && cardWidth < 180;
 
@@ -183,7 +184,7 @@ export const LoomCatalogueCard: React.FC<LoomCatalogueCardProps> = React.memo(({
             </Text>
           </View>
 
-          {(isFollowersOnly || isInviteOnly) && (
+          {(isFollowersOnly || isFollowingOnly || isInviteOnly) && (
             <View
               style={[
                 styles.accessMicroChip,
@@ -197,7 +198,11 @@ export const LoomCatalogueCard: React.FC<LoomCatalogueCardProps> = React.memo(({
               )}
               {!isCompactGrid && (
                 <Text style={styles.accessMicroText} numberOfLines={1}>
-                  {isInviteOnly ? 'Invite' : 'Followers'}
+                  {isInviteOnly
+                    ? 'Invite'
+                    : isFollowingOnly
+                      ? 'Following'
+                      : 'Followers'}
                 </Text>
               )}
             </View>

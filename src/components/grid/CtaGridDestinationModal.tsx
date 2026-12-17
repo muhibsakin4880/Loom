@@ -603,10 +603,12 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
                     accessibilityLabel={
                       dropAccess === 'followers'
                         ? 'Followers only drop access info'
-                        : 'Invite only drop access info'
+                        : dropAccess === 'following'
+                          ? 'People I follow drop access info'
+                          : 'Invite only drop access info'
                     }
                   >
-                    {dropAccess === 'followers' ? (
+                    {dropAccess === 'followers' || dropAccess === 'following' ? (
                       <UsersIcon size={11} color={COLORS.zincLight} />
                     ) : (
                       <LockIcon size={10.5} color={COLORS.zincLight} />
@@ -614,7 +616,9 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
                     <Text style={styles.accessContextText}>
                       {dropAccess === 'followers'
                         ? 'Followers only'
-                        : 'Invite only'}
+                        : dropAccess === 'following'
+                          ? 'People I follow'
+                          : 'Invite only'}
                     </Text>
                   </Pressable>
                 )}

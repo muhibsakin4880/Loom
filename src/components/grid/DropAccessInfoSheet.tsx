@@ -141,7 +141,7 @@ export const DropAccessInfoSheet: React.FC<DropAccessInfoSheetProps> =
                 <View style={styles.headerRow}>
                   <View style={styles.headerLeft}>
                     <View style={styles.iconCircle}>
-                      {accessMode === 'followers' ? (
+                      {accessMode === 'followers' || accessMode === 'following' ? (
                         <UsersIcon size={17} color={COLORS.coralGlow} />
                       ) : (
                         <LockIcon size={16} color={COLORS.coralGlow} />
@@ -151,12 +151,16 @@ export const DropAccessInfoSheet: React.FC<DropAccessInfoSheetProps> =
                       <Text style={styles.title}>
                         {accessMode === 'followers'
                           ? 'Followers only'
-                          : 'Invite-only drops'}
+                          : accessMode === 'following'
+                            ? 'People I follow'
+                            : 'Invite-only drops'}
                       </Text>
                       <Text style={styles.subtitle}>
                         {accessMode === 'followers'
                           ? `Only followers of ${channel.architectHandle} can drop here.`
-                          : `Only ${channel.architectHandle} and selected droppers can contribute. Viewing & Tuning In stay open to everyone.`}
+                          : accessMode === 'following'
+                            ? `Only creators followed by ${channel.architectHandle} can drop here. Viewing & Tuning In stay open to everyone.`
+                            : `Only ${channel.architectHandle} and selected droppers can contribute. Viewing & Tuning In stay open to everyone.`}
                       </Text>
                     </View>
                   </View>

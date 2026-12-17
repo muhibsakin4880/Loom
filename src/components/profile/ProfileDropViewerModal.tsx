@@ -76,6 +76,8 @@ interface ProfileDropViewerModalProps {
   currentUserHandle: string | null;
   /** Higher-priority sheets/modals (Creator Profile, Quick Drop, auth…) pause Reels. */
   isPlaybackBlocked?: boolean;
+  /** When false (Autoplay Off), Video/Reel/Story start paused on frame 1 until tapped. */
+  autoplayEnabled?: boolean;
   onToggleMute: () => void;
   onClose: () => void;
   onRequestSpark: (channel: CtaChannel, dropId: string) => void;
@@ -113,6 +115,7 @@ export const ProfileDropViewerModal: React.FC<
   followedCreators,
   currentUserHandle,
   isPlaybackBlocked = false,
+  autoplayEnabled = true,
   onToggleMute,
   onClose,
   onRequestSpark,
@@ -298,6 +301,7 @@ export const ProfileDropViewerModal: React.FC<
                   activeIndex,
                   menuOpen,
                   isPlaybackBlocked,
+                  autoplayEnabled,
                   isClosing,
                   isScrubbingVideo,
                   sparkedMap,
@@ -323,6 +327,7 @@ export const ProfileDropViewerModal: React.FC<
                             !isPlaybackBlocked &&
                             !isClosing
                           }
+                          autoplayEnabled={autoplayEnabled}
                           isMuted={isMuted}
                           onToggleMute={onToggleMute}
                           shouldSuppressTap={suppressTap}

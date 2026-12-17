@@ -37,6 +37,7 @@ import {
   AppTab,
   CtaChannel,
   CommentDraft,
+  DEFAULT_USER_SETTINGS,
   DropAccessMode,
   DropItem,
   DropComment,
@@ -44,6 +45,7 @@ import {
   MediaPickerKind,
   PendingAuthAction,
   PulseNotification,
+  UserSettings,
   UserStreakState,
 } from './src/types/loom';
 import { SplashOverlay } from './src/components/splash/SplashOverlay';
@@ -83,7 +85,10 @@ import { CreatorProfileModal } from './src/components/profile/CreatorProfileModa
 import { FollowingCreatorsSheet } from './src/components/profile/FollowingCreatorsSheet';
 import { LoomCardActionSheet } from './src/components/profile/LoomCardActionSheet';
 import { ProfileDropViewerModal } from './src/components/profile/ProfileDropViewerModal';
-import { ProfileSettingsSheet } from './src/components/profile/ProfileSettingsSheet';
+import {
+  ProfileEditPayload,
+  SettingsScreenModal,
+} from './src/components/profile/SettingsScreenModal';
 import { DropMediaPreviewModal } from './src/components/feed/DropMediaPreviewModal';
 import { DropReadingModal } from './src/components/feed/DropReadingModal';
 import { ToastBanner, ToastPayload } from './src/components/feed/ToastBanner';
@@ -94,7 +99,7 @@ import {
   getChannelDropAccess,
 } from './src/utils/dropAccess';
 import { formatCompactCount } from './src/utils/format';
-import { triggerLightHaptic } from './src/utils/haptics';
+import { setHapticsEnabled, triggerLightHaptic } from './src/utils/haptics';
 import { computeCreatorInsights } from './src/utils/profileMetrics';
 import {
   getClosedPillLabel,
@@ -222,6 +227,9 @@ function LoomAppContent() {
     string | undefined
   >(undefined);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [userSettings, setUserSettings] = useState<UserSettings>(
+    DEFAULT_USER_SETTINGS,
+  );
   const [isEmptyProfilePreview, setIsEmptyProfilePreview] = useState(false);
   const [loomMenuChannel, setLoomMenuChannel] = useState<CtaChannel | null>(
     null,
@@ -284,6 +292,71 @@ function LoomAppContent() {
     [tunedInLoomIds, user],
   );
 
+  // Sync global haptics gate with centralized settings
+  useEffect(() => {
+    setHapticsEnabled(userSettings.hapticsEnabled);
+  }, [userSettings.hapticsEnabled]);
+
+  const userSettingsRef = useRef(userSettings);
+  userSettingsRef.current = userSettings;
+
+  // Filter blocked @handles out of feeds, comments & Pulse without mutating source state
+  const visibleChannels = useMemo(() => {
+    if (userSettings.blockedHandles.length === 0) return channelsState;
+    const blockedSet = new Set(
+      userSettings.blockedHandles.map((h) => h.toLowerCase()),
+    );
+    return channelsState
+      .map((ch) => {
+        const filteredDrops = ch.drops
+          .filter((d) => !blockedSet.has(d.author.handle.toLowerCase()))
+          .map((d) => {
+            if (!d.comments || d.comments.length === 0) return d;
+            const filteredComments = d.comments.filter(
+              (c) => !blockedSet.has(c.authorHandle.toLowerCase()),
+            );
+            return filteredComments.length === d.comments.length
+              ? d
+              : { ...d, comments: filteredComments };
+          });
+        return filteredDrops.length === ch.drops.length &&
+          filteredDrops.every((d, i) => d === ch.drops[i])
+          ? ch
+          : { ...ch, drops: filteredDrops };
+      })
+      .filter((ch) => ch.drops.length > 0);
+  }, [channelsState, userSettings.blockedHandles]);
+
+  const visibleNotifications = useMemo(() => {
+    const blockedSet = new Set(
+      userSettings.blockedHandles.map((h) => h.toLowerCase()),
+    );
+    const prefs = userSettings.socialNotifications;
+    return notifications.filter((n) => {
+      if (
+        blockedSet.size > 0 &&
+        n.actorHandles.some((h) => blockedSet.has(h.toLowerCase()))
+      ) {
+        return false;
+      }
+      if (n.kind === 'spark_batch') return prefs.sparks;
+      if (
+        n.kind === 'comment_text' ||
+        n.kind === 'comment_photo' ||
+        n.kind === 'comment_gif'
+      ) {
+        return prefs.comments;
+      }
+      if (n.kind === 'loom_activity') return prefs.tunedInDrops;
+      if (n.kind === 'follow') return prefs.newFollowers;
+      return true;
+    });
+  }, [
+    notifications,
+    userSettings.blockedHandles,
+    userSettings.socialNotifications,
+  ]);
+
   const editAccessChannel = useMemo(
     () =>
       editAccessChannelId
@@ -302,21 +375,21 @@ function LoomAppContent() {
 
   const readingEntry = useMemo(() => {
     if (!readingTarget) return null;
-    const ch = channelsState.find((item) => item.id === readingTarget.channelId);
+    const ch = visibleChannels.find((item) => item.id === readingTarget.channelId);
     if (!ch) return null;
     const drop = ch.drops.find((item) => item.id === readingTarget.dropId);
     if (!drop) return null;
     return { channel: ch, drop };
-  }, [channelsState, readingTarget]);
+  }, [readingTarget, visibleChannels]);
 
   const commentsEntry = useMemo(() => {
     if (!commentsTarget) return null;
-    const ch = channelsState.find((item) => item.id === commentsTarget.channelId);
+    const ch = visibleChannels.find((item) => item.id === commentsTarget.channelId);
     if (!ch) return null;
     const drop = ch.drops.find((item) => item.id === commentsTarget.dropId);
     if (!drop) return null;
     return { channel: ch, drop };
-  }, [channelsState, commentsTarget]);
+  }, [commentsTarget, visibleChannels]);
 
   const isViewerPlaybackBlocked =
     activeCreatorHandle !== null ||
@@ -335,14 +408,14 @@ function LoomAppContent() {
   const gridDestinationChannel = useMemo(
     () =>
       gridDestinationChannelId
-        ? channelsState.find((ch) => ch.id === gridDestinationChannelId) ?? null
+        ? visibleChannels.find((ch) => ch.id === gridDestinationChannelId) ?? null
         : null,
-    [channelsState, gridDestinationChannelId],
+    [gridDestinationChannelId, visibleChannels],
   );
 
   const profileViewerEntry = useMemo(() => {
     if (!profileViewerTarget) return null;
-    const ch = channelsState.find(
+    const ch = visibleChannels.find(
       (item) => item.id === profileViewerTarget.channelId,
     );
     if (!ch) return null;
@@ -361,7 +434,7 @@ function LoomAppContent() {
       drops.findIndex((d) => d.id === profileViewerTarget.dropId),
     );
     return { channel: ch, drops, initialIndex };
-  }, [channelsState, profileViewerTarget]);
+  }, [profileViewerTarget, visibleChannels]);
 
   const insightsStats = useMemo(() => {
     if (!insightsTarget) return null;
@@ -968,6 +1041,7 @@ function LoomAppContent() {
       const enrichedDrop: DropItem = {
         ...newDrop,
         views: newDrop.views ?? 1,
+        commentAccess: newDrop.commentAccess ?? userSettingsRef.current.defaultComments,
       };
 
       setIsEmptyProfilePreview(false);
@@ -1165,31 +1239,39 @@ function LoomAppContent() {
   // Launch a new CTA into Fresh and open its CTA Grid Destination Page.
   const handleLaunchLoom = useCallback(
     (newChannel: CtaChannel) => {
+      const defaultComments = userSettingsRef.current.defaultComments;
+      const stampedChannel: CtaChannel = {
+        ...newChannel,
+        drops: newChannel.drops.map((d) => ({
+          ...d,
+          commentAccess: d.commentAccess ?? defaultComments,
+        })),
+      };
       setIsEmptyProfilePreview(false);
-      setChannelsState((prev) => [newChannel, ...prev]);
+      setChannelsState((prev) => [stampedChannel, ...prev]);
       setTunedInLoomIds((prev) =>
-        prev.includes(newChannel.id) ? prev : [newChannel.id, ...prev],
+        prev.includes(stampedChannel.id) ? prev : [stampedChannel.id, ...prev],
       );
       setDiscoverCatalogueSheet(null);
       setIsCreateLoomOpen(false);
       setCreatePrefillTitle(undefined);
       setActiveTab('home');
       setChannelFocusSignal({
-        channelId: newChannel.id,
+        channelId: stampedChannel.id,
         targetTab: 'fresh',
         targetDropIndex: 0,
         ts: Date.now(),
       });
-      setGridDestinationChannelId(newChannel.id);
+      setGridDestinationChannelId(stampedChannel.id);
       // Seeding Drop #1 of a new Loom also counts as a Drop -> instant rescue.
       const securedMessage = secureStreakAfterDrop();
       showToast(
         {
           message:
             securedMessage ??
-            `Loom live! Share ${newChannel.title} to start the crowd`,
+            `Loom live! Share ${stampedChannel.title} to start the crowd`,
           actionLabel: 'Share',
-          onAction: () => handleShareArchitectInvite(newChannel),
+          onAction: () => handleShareArchitectInvite(stampedChannel),
         },
         4200,
       );
@@ -1401,8 +1483,83 @@ function LoomAppContent() {
     [revivePulseForChannel, showToast],
   );
 
-  const handleToggleGuestMode = useCallback(() => {
-    triggerLightHaptic();
+  const handleUpdateSettings = useCallback(
+    (updater: (prev: UserSettings) => UserSettings) => {
+      const prev = userSettingsRef.current;
+      const next = updater(prev);
+      userSettingsRef.current = next;
+      setUserSettings(next);
+      if (next.hapticsEnabled !== prev.hapticsEnabled) {
+        setHapticsEnabled(next.hapticsEnabled);
+      }
+      if (next.startMuted !== prev.startMuted) {
+        setIsHomeFeedMuted(next.startMuted);
+        setIsProfileViewerMuted(next.startMuted);
+        setIsMediaPreviewMuted(next.startMuted);
+      }
+    },
+    [],
+  );
+
+  const handleSaveProfile = useCallback(
+    (payload: ProfileEditPayload) => {
+      const current = userRef.current;
+      if (!current) return;
+      const oldHandle = current.handle;
+      const nextUser: LoomUser = {
+        ...current,
+        displayName: payload.displayName,
+        handle: payload.handle,
+        tagline: payload.tagline,
+        initials: payload.initials,
+        avatarColor: payload.avatarColor,
+      };
+      setUser(nextUser);
+      setChannelsState((prev) =>
+        prev.map((ch) => {
+          const isOwned = ch.architectHandle === oldHandle;
+          let dropsChanged = false;
+          const nextDrops = ch.drops.map((d) => {
+            const isAuthored = d.author.handle === oldHandle;
+            let commentsChanged = false;
+            const nextComments = d.comments?.map((c) => {
+              if (c.authorHandle !== oldHandle) return c;
+              commentsChanged = true;
+              return {
+                ...c,
+                authorHandle: payload.handle,
+                authorName: payload.displayName,
+              };
+            });
+            if (!isAuthored && !commentsChanged) return d;
+            dropsChanged = true;
+            return {
+              ...d,
+              author: isAuthored
+                ? {
+                    ...d.author,
+                    handle: payload.handle,
+                    initials: payload.initials,
+                    avatarColor: payload.avatarColor,
+                  }
+                : d.author,
+              comments: nextComments ?? d.comments,
+            };
+          });
+          if (!isOwned && !dropsChanged) return ch;
+          return {
+            ...ch,
+            architectHandle: isOwned ? payload.handle : ch.architectHandle,
+            drops: nextDrops,
+          };
+        }),
+      );
+      showToast({ message: 'Profile updated' }, 2200);
+    },
+    [showToast],
+  );
+
+  const handleLogOut = useCallback(() => {
     setIsSettingsOpen(false);
     setDiscoverCatalogueSheet(null);
     setProfileViewerTarget(null);
@@ -1414,16 +1571,83 @@ function LoomAppContent() {
     setIsFollowingSheetOpen(false);
     setInsightsTarget(null);
     setLoomMenuChannel(null);
-    if (user) {
-      setUser(null);
-      setSparkedMap({});
-      setIsEmptyProfilePreview(false);
-      showToast({ message: 'Switched to Guest Mode' }, 2200);
-    } else {
-      setUser(DEFAULT_SIGNED_IN_USER);
-      showToast({ message: 'Signed back in as @you' }, 2200);
-    }
-  }, [showToast, user]);
+    setUser(null);
+    setSparkedMap({});
+    setIsEmptyProfilePreview(false);
+    showToast({ message: 'Signed out — browsing in Guest Mode' }, 2400);
+  }, [showToast]);
+
+  const handleDeleteAccount = useCallback(() => {
+    setIsSettingsOpen(false);
+    setDiscoverCatalogueSheet(null);
+    setGridDestinationChannelId(null);
+    setProfileViewerTarget(null);
+    setActiveCreatorHandle(null);
+    setAccessInfoChannelId(null);
+    setEditAccessChannelId(null);
+    setReadingTarget(null);
+    setCommentsTarget(null);
+    setMediaPreviewDrop(null);
+    setIsFollowingSheetOpen(false);
+    setInsightsTarget(null);
+    setLoomMenuChannel(null);
+    setUser(null);
+    setChannelsState(CTA_CHANNELS);
+    setNotifications(INITIAL_PULSE_NOTIFICATIONS);
+    setPulseUrgencyAcknowledged(false);
+    setCurrentUserStreak({
+      streakDays: 0,
+      hasDroppedToday: false,
+      streakExpiresAt: Date.now(),
+    });
+    setSparkedMap({});
+    setFollowedCreators(INITIAL_FOLLOWED_CREATORS);
+    setTunedInLoomIds(INITIAL_TUNED_IN_LOOMS);
+    setUserSettings(DEFAULT_USER_SETTINGS);
+    setHapticsEnabled(DEFAULT_USER_SETTINGS.hapticsEnabled);
+    setIsHomeFeedMuted(DEFAULT_USER_SETTINGS.startMuted);
+    setIsProfileViewerMuted(DEFAULT_USER_SETTINGS.startMuted);
+    setIsMediaPreviewMuted(DEFAULT_USER_SETTINGS.startMuted);
+    setIsEmptyProfilePreview(false);
+    showToast({ message: 'Account deleted — demo data reset' }, 2800);
+  }, [showToast]);
+
+  const handleUnblockHandle = useCallback(
+    (handle: string) => {
+      setUserSettings((prev) => ({
+        ...prev,
+        blockedHandles: prev.blockedHandles.filter((h) => h !== handle),
+      }));
+      showToast({ message: `Unblocked ${handle}` }, 2200);
+    },
+    [showToast],
+  );
+
+  const handleUnhideLoom = useCallback(
+    (channelId: string) => {
+      const target = channelsRef.current.find((ch) => ch.id === channelId);
+      setUserSettings((prev) => ({
+        ...prev,
+        hiddenLoomIds: prev.hiddenLoomIds.filter((id) => id !== channelId),
+      }));
+      showToast(
+        {
+          message: target
+            ? `Unhid ${target.title}`
+            : 'Loom restored to Weave',
+        },
+        2200,
+      );
+    },
+    [showToast],
+  );
+
+  const handleSubmitBugReport = useCallback(
+    (_message: string) => {
+      showToast({ message: 'Thanks — report logged' }, 2400);
+    },
+    [showToast],
+  );
 
   const handleToggleEmptyPreview = useCallback(() => {
     triggerLightHaptic();
@@ -1477,7 +1701,13 @@ function LoomAppContent() {
   }, []);
 
   const handleToggleHomeMute = useCallback(() => {
-    setIsHomeFeedMuted((m) => !m);
+    const next = !userSettingsRef.current.startMuted;
+    const nextSettings = { ...userSettingsRef.current, startMuted: next };
+    userSettingsRef.current = nextSettings;
+    setUserSettings(nextSettings);
+    setIsHomeFeedMuted(next);
+    setIsProfileViewerMuted(next);
+    setIsMediaPreviewMuted(next);
   }, []);
 
   const handleOpenReadingView = useCallback((ch: CtaChannel, drop: DropItem) => {
@@ -1634,15 +1864,8 @@ function LoomAppContent() {
   fullscreenSourceRef.current = fullscreenVideoSession?.source;
 
   const handleToggleFullscreenMute = useCallback(() => {
-    const src = fullscreenSourceRef.current;
-    if (src === 'home') {
-      setIsHomeFeedMuted((m) => !m);
-    } else if (src === 'viewer') {
-      setIsProfileViewerMuted((m) => !m);
-    } else {
-      setIsMediaPreviewMuted((m) => !m);
-    }
-  }, []);
+    handleToggleHomeMute();
+  }, [handleToggleHomeMute]);
 
   const handleCloseFullscreenSync = useCallback(
     (snap: VideoPlaybackSnapshot & { dropId: string }) => {
@@ -1653,9 +1876,9 @@ function LoomAppContent() {
   );
 
   const unreadPulseCount = useMemo(() => {
-    const channelById = new Map(channelsState.map((ch) => [ch.id, ch]));
+    const channelById = new Map(visibleChannels.map((ch) => [ch.id, ch]));
     let count = 0;
-    for (const n of notifications) {
+    for (const n of visibleNotifications) {
       if (n.isRead) continue;
       if (n.kind === 'follow') {
         count += 1;
@@ -1667,15 +1890,24 @@ function LoomAppContent() {
       count += 1;
     }
     return count;
-  }, [channelsState, notifications]);
+  }, [visibleChannels, visibleNotifications]);
 
   const hasActiveUrgencyAlert = useMemo(() => {
     const now = Date.now();
-    if (user && isStreakAtRisk(currentUserStreak, now)) return true;
-    for (const ch of channelsState) {
-      if (user && ch.architectHandle === user.handle && ch.pulseStatus === 'cooling') {
+    const prefs = userSettings.urgencyAlerts;
+    if (prefs.streakAtRisk && user && isStreakAtRisk(currentUserStreak, now)) {
+      return true;
+    }
+    for (const ch of visibleChannels) {
+      if (
+        prefs.pulseCooling &&
+        user &&
+        ch.architectHandle === user.handle &&
+        ch.pulseStatus === 'cooling'
+      ) {
         return true;
       }
+      if (!prefs.flashClosing) continue;
       if (closedLoomIds.includes(ch.id)) continue;
       const limit = getLoomLimitState(ch, now);
       if (limit.isClosed) continue;
@@ -1684,10 +1916,19 @@ function LoomAppContent() {
       }
     }
     return false;
-  }, [channelsState, closedLoomIds, currentUserStreak, user]);
+  }, [
+    closedLoomIds,
+    currentUserStreak,
+    user,
+    userSettings.urgencyAlerts,
+    visibleChannels,
+  ]);
 
   const hasUnreadPulse =
-    unreadPulseCount > 0 || (hasActiveUrgencyAlert && !pulseUrgencyAcknowledged);
+    unreadPulseCount > 0 ||
+    (hasActiveUrgencyAlert &&
+      !pulseUrgencyAcknowledged &&
+      !userSettings.quietHoursEnabled);
 
   useEffect(() => {
     if (activeTab === 'pulse' && unreadPulseCount === 0 && !pulseUrgencyAcknowledged) {
@@ -1727,7 +1968,7 @@ function LoomAppContent() {
           splashFinished={splashFinished}
           splashReplayKey={splashReplayKey}
           activeAppTab={activeTab}
-          channelsData={channelsState}
+          channelsData={visibleChannels}
           sparkedMap={sparkedMap}
           followedCreators={effectiveFollowedCreators}
           tunedInLoomIds={effectiveTunedInLoomIds}
@@ -1735,6 +1976,8 @@ function LoomAppContent() {
           closedLoomIds={closedLoomIds}
           onCountdownExpire={handleCountdownExpire}
           isOverlayOpen={isOverlayOpen}
+          autoplayEnabled={userSettings.autoplayMode !== 'off'}
+          hiddenLoomIds={userSettings.hiddenLoomIds}
           isMuted={isHomeFeedMuted}
           onToggleMute={handleToggleHomeMute}
           videoSyncSignal={videoSyncSignal}
@@ -1759,7 +2002,7 @@ function LoomAppContent() {
         <DiscoverScreen
           insets={insets}
           navHeight={navHeight}
-          channelsData={channelsState}
+          channelsData={visibleChannels}
           sparkedMap={sparkedMap}
           followedCreators={effectiveFollowedCreators}
           tunedInLoomIds={effectiveTunedInLoomIds}
@@ -1784,13 +2027,15 @@ function LoomAppContent() {
         <PulseScreen
           insets={insets}
           navHeight={navHeight}
-          channelsData={channelsState}
-          notifications={notifications}
+          channelsData={visibleChannels}
+          notifications={visibleNotifications}
           followedCreators={effectiveFollowedCreators}
           tunedInLoomIds={effectiveTunedInLoomIds}
           currentUserHandle={user?.handle ?? null}
           currentUserStreak={currentUserStreak}
           closedLoomIds={closedLoomIds}
+          urgencyPreferences={userSettings.urgencyAlerts}
+          quietHoursEnabled={userSettings.quietHoursEnabled}
           onCountdownExpire={handleCountdownExpire}
           onStreakExpire={handleStreakExpire}
           onStreakDrop={handleStreakDrop}
@@ -1817,6 +2062,7 @@ function LoomAppContent() {
           followedCreators={effectiveFollowedCreators}
           tunedInLoomIds={effectiveTunedInLoomIds}
           isEmptyPreview={isEmptyProfilePreview}
+          showStreakOnProfile={userSettings.showStreakOnProfile}
           currentUserStreak={currentUserStreak}
           closedLoomIds={closedLoomIds}
           onCountdownExpire={handleCountdownExpire}
@@ -1885,7 +2131,8 @@ function LoomAppContent() {
         followedCreators={effectiveFollowedCreators}
         currentUserHandle={user?.handle ?? null}
         isPlaybackBlocked={isViewerPlaybackBlocked}
-        onToggleMute={() => setIsProfileViewerMuted((m) => !m)}
+        autoplayEnabled={userSettings.autoplayMode !== 'off'}
+        onToggleMute={handleToggleHomeMute}
         onClose={() => setProfileViewerTarget(null)}
         onRequestSpark={handleRequestSpark}
         onShareDrop={handleShareDropFromProfile}
@@ -2049,7 +2296,7 @@ function LoomAppContent() {
           isSettingsOpen
         }
         isMuted={isMediaPreviewMuted}
-        onToggleMute={() => setIsMediaPreviewMuted((m) => !m)}
+        onToggleMute={handleToggleHomeMute}
         onClose={() => setReadingTarget(null)}
         onRequestSpark={handleRequestSpark}
         onShareDrop={handleShareDropFromProfile}
@@ -2074,6 +2321,8 @@ function LoomAppContent() {
       <CommentsSheetModal
         entry={commentsEntry}
         insets={insets}
+        currentUserHandle={user?.handle ?? null}
+        followedCreators={effectiveFollowedCreators}
         isHigherModalOpen={
           activeCreatorHandle !== null ||
           pendingAuthAction !== null ||
@@ -2106,7 +2355,7 @@ function LoomAppContent() {
         drop={mediaPreviewDrop}
         insets={insets}
         isMuted={isMediaPreviewMuted}
-        onToggleMute={() => setIsMediaPreviewMuted((m) => !m)}
+        onToggleMute={handleToggleHomeMute}
         onClose={() => setMediaPreviewDrop(null)}
       />
 
@@ -2191,6 +2440,8 @@ function LoomAppContent() {
         user={user}
         existingChannels={channelsState}
         initialTitle={createPrefillTitle}
+        defaultDropAccess={userSettings.defaultDropAccess}
+        followedCreators={effectiveFollowedCreators}
         insets={insets}
         onClose={() => {
           setIsCreateLoomOpen(false);
@@ -2200,16 +2451,26 @@ function LoomAppContent() {
         onLaunchLoom={handleLaunchLoom}
       />
 
-      {/* Profile Settings & QA Controls Sheet */}
-      <ProfileSettingsSheet
+      {/* Full-Screen Obsidian Settings Experience (zIndex 88; sub-sheets 94) */}
+      <SettingsScreenModal
         visible={isSettingsOpen}
         insets={insets}
-        isGuestMode={!user}
+        user={user}
+        settings={userSettings}
+        allChannels={channelsState}
         isEmptyPreview={isEmptyProfilePreview}
+        isHigherModalOpen={pendingAuthAction !== null}
         onClose={() => setIsSettingsOpen(false)}
-        onSimulateDeepLink={handleSimulateDeepLink}
+        onUpdateSettings={handleUpdateSettings}
+        onRequestSignIn={handleRequestProfileSignIn}
+        onSaveProfile={handleSaveProfile}
+        onLogOut={handleLogOut}
+        onDeleteAccount={handleDeleteAccount}
+        onUnblockHandle={handleUnblockHandle}
+        onUnhideLoom={handleUnhideLoom}
+        onSubmitBugReport={handleSubmitBugReport}
         onReplaySplash={handleReplaySplash}
-        onResetToGuest={handleToggleGuestMode}
+        onSimulateDeepLink={handleSimulateDeepLink}
         onToggleEmptyPreview={handleToggleEmptyPreview}
       />
 

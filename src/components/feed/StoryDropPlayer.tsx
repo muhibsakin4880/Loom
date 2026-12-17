@@ -15,7 +15,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StoryFrame } from '../../types/loom';
 import { COLORS, FONTS } from '../../theme/tokens';
 import { GlassSurface } from '../common/GlassSurface';
-import { CameraIcon, PauseIcon, StoryFramesIcon } from '../icons/LoomIcons';
+import {
+  CameraIcon,
+  PauseIcon,
+  PlayBadgeIcon,
+  StoryFramesIcon,
+} from '../icons/LoomIcons';
 import { triggerLightHaptic } from '../../utils/haptics';
 
 interface StoryDropPlayerProps {
@@ -29,6 +34,8 @@ interface StoryDropPlayerProps {
   isSelectedDrop: boolean;
   /** True only when centered, focused, and no overlay/modal is open -> freezes timer otherwise. */
   isPlaying: boolean;
+  /** When false (Autoplay Off), Story stays paused on frame 1 until tapped. */
+  autoplayEnabled?: boolean;
   shouldSuppressTap?: () => boolean;
   splashReplayKey?: number;
   /** Fires strictly on discrete frame index changes (never per-ms ticks). */
@@ -60,6 +67,7 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
     bottomCaptionOffset,
     isSelectedDrop,
     isPlaying,
+    autoplayEnabled = true,
     shouldSuppressTap,
     splashReplayKey = 0,
     onFrameChange,
@@ -69,6 +77,7 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
     const [frameIndex, setFrameIndex] = useState(0);
     const [frameRunId, setFrameRunId] = useState(0);
     const [isHoldPaused, setIsHoldPaused] = useState(false);
+    const [awaitingManualPlay, setAwaitingManualPlay] = useState(!autoplayEnabled);
     const [failedUrls, setFailedUrls] = useState<Record<string, boolean>>({});
     const [measuredSegmentWidth, setMeasuredSegmentWidth] = useState(0);
 
@@ -103,6 +112,7 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
     const widthRef = useRef(width);
     const isSelectedDropRef = useRef(isSelectedDrop);
     const isPlayingRef = useRef(isPlaying);
+    const awaitingManualPlayRef = useRef(awaitingManualPlay);
     const shouldSuppressTapRef = useRef(shouldSuppressTap);
 
     safeIndexRef.current = safeIndex;
@@ -110,6 +120,7 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
     widthRef.current = width;
     isSelectedDropRef.current = isSelectedDrop;
     isPlayingRef.current = isPlaying;
+    awaitingManualPlayRef.current = awaitingManualPlay;
     shouldSuppressTapRef.current = shouldSuppressTap;
 
     const clearHoldTimer = useCallback(() => {
@@ -131,10 +142,11 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
         didDragRef.current = false;
         didHoldPauseRef.current = false;
         setIsHoldPaused(false);
+        setAwaitingManualPlay(!autoplayEnabled);
         setFrameIndex(0);
         elapsedMsRef.current = 0;
       }
-    }, [activeFillProgress, clearHoldTimer, isSelectedDrop]);
+    }, [activeFillProgress, autoplayEnabled, clearHoldTimer, isSelectedDrop]);
 
     useEffect(() => {
       clearHoldTimer();
@@ -146,11 +158,12 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
       didDragRef.current = false;
       didHoldPauseRef.current = false;
       setIsHoldPaused(false);
+      setAwaitingManualPlay(!autoplayEnabled);
       setFrameIndex(0);
       setFrameRunId(0);
       setFailedUrls({});
       elapsedMsRef.current = 0;
-    }, [activeFillProgress, clearHoldTimer, dropId, splashReplayKey]);
+    }, [activeFillProgress, autoplayEnabled, clearHoldTimer, dropId, splashReplayKey]);
 
     useEffect(() => {
       return () => {
@@ -167,9 +180,15 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
       }
     }, [dropId, frames.length, isSelectedDrop, onFrameChange, safeIndex]);
 
-    // Leaf-only autoplay timer: pauses & freezes progress whenever !isPlaying or held
+    // Leaf-only autoplay timer: pauses & freezes progress whenever !isPlaying, held, or awaiting manual start
     useEffect(() => {
-      if (!isPlaying || !isSelectedDrop || isHoldPaused || frames.length === 0) {
+      if (
+        !isPlaying ||
+        !isSelectedDrop ||
+        isHoldPaused ||
+        awaitingManualPlay ||
+        frames.length === 0
+      ) {
         return undefined;
       }
 
@@ -190,6 +209,7 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
 
       return () => clearInterval(timer);
     }, [
+      awaitingManualPlay,
       frameDurationMs,
       frames.length,
       isHoldPaused,
@@ -208,7 +228,7 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
         return;
       }
 
-      if (!isPlaying || isHoldPaused) {
+      if (!isPlaying || isHoldPaused || awaitingManualPlay) {
         fillAnimRef.current?.stop();
         fillAnimRef.current = null;
         activeFillProgress.stopAnimation((stoppedValue) => {
@@ -247,6 +267,7 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
       };
     }, [
       activeFillProgress,
+      awaitingManualPlay,
       dropId,
       frameDurationMs,
       frameRunId,
@@ -299,11 +320,13 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
           startTime: Date.now(),
         };
 
-        holdTimerRef.current = setTimeout(() => {
-          if (!gestureActiveRef.current || didDragRef.current) return;
-          didHoldPauseRef.current = true;
-          setIsHoldPaused(true);
-        }, HOLD_THRESHOLD_MS);
+        if (!awaitingManualPlayRef.current) {
+          holdTimerRef.current = setTimeout(() => {
+            if (!gestureActiveRef.current || didDragRef.current) return;
+            didHoldPauseRef.current = true;
+            setIsHoldPaused(true);
+          }, HOLD_THRESHOLD_MS);
+        }
       },
       [clearHoldTimer],
     );
@@ -368,6 +391,12 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
         const elapsed = origin ? Date.now() - origin.startTime : 0;
         if (wasHoldPause || elapsed >= HOLD_THRESHOLD_MS) {
           setIsHoldPaused(false);
+          return;
+        }
+
+        if (awaitingManualPlayRef.current) {
+          triggerLightHaptic();
+          setAwaitingManualPlay(false);
           return;
         }
 
@@ -655,11 +684,29 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
           <GlassSurface borderRadius={999} style={styles.storyPill}>
             <StoryFramesIcon size={11} color={COLORS.coralGlow} />
             <Text style={styles.storyPillText}>
-              {`STORY · ${safeIndex + 1}/${frames.length}`}
+              {awaitingManualPlay
+                ? `STORY · ${safeIndex + 1}/${frames.length} · PAUSED`
+                : `STORY · ${safeIndex + 1}/${frames.length}`}
             </Text>
             {isHoldPaused && <PauseIcon size={9} color={COLORS.white} />}
+            {!isHoldPaused && awaitingManualPlay && (
+              <PlayBadgeIcon size={9} color={COLORS.white} />
+            )}
           </GlassSurface>
         </View>
+
+        {/* Subtle centered play prompt when Autoplay is Off until user taps */}
+        {awaitingManualPlay && isPlaying && (
+          <View
+            testID="story-paused-overlay"
+            style={styles.manualPlayOverlay}
+            pointerEvents="none"
+          >
+            <View style={styles.manualPlayCircle}>
+              <PlayBadgeIcon size={28} color={COLORS.white} />
+            </View>
+          </View>
+        )}
 
         {/* Sleek Translucent Bottom-Left Caption on Photo Slides */}
         {isPhotoFrame && Boolean(trimmedText) && (
@@ -797,5 +844,26 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     color: COLORS.white,
+  },
+  manualPlayOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 11,
+  },
+  manualPlayCircle: {
+    width: 66,
+    height: 66,
+    borderRadius: 33,
+    backgroundColor: 'rgba(9, 9, 11, 0.56)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingLeft: 3,
   },
 });

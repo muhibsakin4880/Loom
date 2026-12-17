@@ -15,6 +15,7 @@ import {
   DropItem,
   PulseFilter,
   PulseNotification,
+  UserSettings,
   UserStreakState,
 } from '../types/loom';
 import { COLORS, FONTS } from '../theme/tokens';
@@ -33,6 +34,7 @@ import { HorizontalCatalogueRail } from '../components/discover/HorizontalCatalo
 import {
   FlameIcon,
   MixedLayersIcon,
+  MoonIcon,
   PhotoFrameIcon,
   PulseWaveIcon,
   ShareIcon,
@@ -51,6 +53,8 @@ interface PulseScreenProps {
   currentUserHandle: string | null;
   currentUserStreak: UserStreakState | null;
   closedLoomIds: string[];
+  urgencyPreferences?: UserSettings['urgencyAlerts'];
+  quietHoursEnabled?: boolean;
   onCountdownExpire: () => void;
   onStreakExpire: () => void;
   onStreakDrop: () => void;
@@ -368,6 +372,8 @@ export const PulseScreen: React.FC<PulseScreenProps> = React.memo(
     currentUserHandle,
     currentUserStreak,
     closedLoomIds,
+    urgencyPreferences,
+    quietHoursEnabled = false,
     onCountdownExpire,
     onStreakExpire,
     onStreakDrop,
@@ -412,21 +418,28 @@ export const PulseScreen: React.FC<PulseScreenProps> = React.memo(
     const closedSet = useMemo(() => new Set(closedLoomIds), [closedLoomIds]);
     const tunedSet = useMemo(() => new Set(tunedInLoomIds), [tunedInLoomIds]);
 
+    const allowStreakAlert = urgencyPreferences?.streakAtRisk ?? true;
+    const allowFlashAlert = urgencyPreferences?.flashClosing ?? true;
+    const allowCoolingAlert = urgencyPreferences?.pulseCooling ?? true;
+
     const showStreakAlert = useMemo(() => {
-      if (!currentUserHandle || !currentUserStreak) return false;
+      if (!allowStreakAlert || !currentUserHandle || !currentUserStreak) {
+        return false;
+      }
       return isStreakAtRisk(currentUserStreak);
-    }, [currentUserHandle, currentUserStreak]);
+    }, [allowStreakAlert, currentUserHandle, currentUserStreak]);
 
     const coolingLooms = useMemo(() => {
-      if (!currentUserHandle) return [];
+      if (!allowCoolingAlert || !currentUserHandle) return [];
       return channelsData.filter(
         (ch) =>
           ch.architectHandle === currentUserHandle &&
           ch.pulseStatus === 'cooling',
       );
-    }, [channelsData, currentUserHandle]);
+    }, [allowCoolingAlert, channelsData, currentUserHandle]);
 
     const flashScarcityLooms = useMemo(() => {
+      if (!allowFlashAlert) return [];
       const now = Date.now();
       return channelsData
         .filter((ch) => {
@@ -449,7 +462,7 @@ export const PulseScreen: React.FC<PulseScreenProps> = React.memo(
           const bSpots = getLoomLimitState(b, now).spotsLeft ?? 9999;
           return aSpots - bSpots;
         });
-    }, [channelsData, closedSet, tunedSet]);
+    }, [allowFlashAlert, channelsData, closedSet, tunedSet]);
 
     const showUrgencySection =
       (activeFilter === 'all' || activeFilter === 'urgent') &&
@@ -636,8 +649,27 @@ export const PulseScreen: React.FC<PulseScreenProps> = React.memo(
           {showUrgencySection && (
             <View style={styles.urgencySection} testID="pulse-live-now-section">
               <View style={styles.sectionLabelRow}>
-                <View style={styles.liveLabelDot} pointerEvents="none" />
-                <Text style={styles.sectionLabel}>LIVE NOW</Text>
+                <View style={styles.sectionLabelLeft}>
+                  <View
+                    style={[
+                      styles.liveLabelDot,
+                      quietHoursEnabled && styles.liveLabelDotQuiet,
+                    ]}
+                    pointerEvents="none"
+                  />
+                  <Text style={styles.sectionLabel}>LIVE NOW</Text>
+                </View>
+                {quietHoursEnabled && (
+                  <View
+                    testID="pulse-quiet-hours-pill"
+                    style={styles.quietHoursPill}
+                  >
+                    <MoonIcon size={10.5} color={COLORS.zincMuted} />
+                    <Text style={styles.quietHoursPillText}>
+                      Quiet Hours · Urgency paused
+                    </Text>
+                  </View>
+                )}
               </View>
 
               <View style={styles.urgencyStack}>
@@ -975,8 +1007,14 @@ const styles = StyleSheet.create({
   sectionLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    gap: 8,
     marginBottom: 10,
+  },
+  sectionLabelLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   sectionLabelPadded: {
     paddingHorizontal: 16,
@@ -987,6 +1025,25 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
     backgroundColor: COLORS.coral,
+  },
+  liveLabelDotQuiet: {
+    backgroundColor: 'rgba(161, 161, 170, 0.55)',
+  },
+  quietHoursPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
+  },
+  quietHoursPillText: {
+    fontFamily: FONTS.medium,
+    fontSize: 10.5,
+    color: COLORS.zincMuted,
   },
   sectionLabel: {
     fontFamily: FONTS.bold,

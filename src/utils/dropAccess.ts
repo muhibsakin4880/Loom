@@ -30,6 +30,13 @@ export function canUserDropIntoLoom(
     );
   }
 
+  if (access === 'following') {
+    return (
+      currentUserHandle !== null &&
+      (channel.allowedDroppers ?? []).includes(currentUserHandle)
+    );
+  }
+
   return (
     currentUserHandle !== null &&
     (channel.allowedDroppers ?? []).includes(currentUserHandle)
@@ -55,6 +62,7 @@ export function formatDropAccessSelectorLabel(
 ): string {
   if (access === 'everyone') return 'Everyone';
   if (access === 'followers') return 'Followers only';
+  if (access === 'following') return 'People I follow';
   return allowedCount > 0 ? `Selected (${allowedCount})` : 'Selected followers';
 }
 
@@ -62,13 +70,16 @@ export function formatDropAccessPreviewTag(
   access: DropAccessMode,
 ): string | null {
   if (access === 'everyone') return null;
-  return access === 'followers' ? 'Followers only' : 'Invite only';
+  if (access === 'followers') return 'Followers only';
+  if (access === 'following') return 'People I follow';
+  return 'Invite only';
 }
 
 export function formatProfileAccessLabel(channel: CtaChannel): string | null {
   const access = getChannelDropAccess(channel);
   if (access === 'everyone') return null;
   if (access === 'followers') return 'Followers only';
+  if (access === 'following') return 'People I follow';
   const count = channel.allowedDroppers?.length ?? 0;
   return count > 0 ? `Invite only · ${count} selected` : 'Invite only';
 }

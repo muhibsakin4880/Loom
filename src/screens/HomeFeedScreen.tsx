@@ -68,6 +68,10 @@ interface HomeFeedScreenProps {
   closedLoomIds?: string[];
   onCountdownExpire?: () => void;
   isOverlayOpen: boolean;
+  /** When false (Autoplay Off), Video/Reel/Story start paused on frame 1 until tapped. */
+  autoplayEnabled?: boolean;
+  /** Loom IDs hidden/muted by the user — filtered out of the Main Home Feed (`Weave`). */
+  hiddenLoomIds?: string[];
   isMuted?: boolean;
   onToggleMute?: () => void;
   videoSyncSignal?: VideoSyncSignal | null;
@@ -100,6 +104,7 @@ interface VerticalCtaRowProps {
   isRowActive: boolean;
   rememberedDropIdx: number;
   isScrollEnabled: boolean;
+  autoplayEnabled: boolean;
   isMuted: boolean;
   splashReplayKey: number;
   peekOffset: { value: number };
@@ -222,6 +227,7 @@ const VerticalCtaRow: React.FC<VerticalCtaRowProps> = React.memo(
     isRowActive,
     rememberedDropIdx,
     isScrollEnabled,
+    autoplayEnabled,
     isMuted,
     splashReplayKey,
     peekOffset,
@@ -391,6 +397,7 @@ const VerticalCtaRow: React.FC<VerticalCtaRowProps> = React.memo(
             rememberedDropIdx,
             isRowActive,
             isScrollEnabled,
+            autoplayEnabled,
             isMuted,
             sparkedMap,
             videoSyncSignal,
@@ -416,6 +423,7 @@ const VerticalCtaRow: React.FC<VerticalCtaRowProps> = React.memo(
                   hasOriginBadge={feedTab === 'tuned_in'}
                   isSelectedSlide={isCurrentRow && index === rememberedDropIdx}
                   isActive={isRowActive && index === rememberedDropIdx}
+                  autoplayEnabled={autoplayEnabled}
                   isMuted={isMuted}
                   onToggleMute={onToggleMute}
                   shouldSuppressTap={shouldSuppressTap}
@@ -468,6 +476,8 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
   closedLoomIds,
   onCountdownExpire,
   isOverlayOpen,
+  autoplayEnabled = true,
+  hiddenLoomIds = [],
   isMuted: controlledMuted,
   onToggleMute: onToggleControlledMute,
   videoSyncSignal = null,
@@ -496,13 +506,30 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
     measuredViewport?.height ?? Math.max(320, winHeight - navHeight);
 
   const [feedTab, setFeedTab] = useState<FeedTab>('trending');
-  const channels = useMemo(
-    () =>
-      getChannelsForTab(feedTab, channelsData, tunedInLoomIds, followedCreators),
-    [channelsData, feedTab, followedCreators, tunedInLoomIds],
-  );
+  const channels = useMemo(() => {
+    const base = getChannelsForTab(
+      feedTab,
+      channelsData,
+      tunedInLoomIds,
+      followedCreators,
+    );
+    if (feedTab === 'trending' && hiddenLoomIds.length > 0) {
+      const hiddenSet = new Set(hiddenLoomIds);
+      const visible = base.filter((ch) => !hiddenSet.has(ch.id));
+      return visible;
+    }
+    return base;
+  }, [channelsData, feedTab, followedCreators, hiddenLoomIds, tunedInLoomIds]);
 
   const [activeCtaIdx, setActiveCtaIdx] = useState(0);
+
+  useEffect(() => {
+    if (channels.length === 0) {
+      if (activeCtaIdx !== 0) setActiveCtaIdx(0);
+    } else if (activeCtaIdx >= channels.length) {
+      setActiveCtaIdx(channels.length - 1);
+    }
+  }, [activeCtaIdx, channels.length]);
   const [dropIndicesByCta, setDropIndicesByCta] = useState<Record<string, number>>(
     {},
   );
@@ -1341,6 +1368,7 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
                 feedWidth,
                 isFeedInteractive,
                 isScrubbingVideo,
+                autoplayEnabled,
                 isMuted,
                 sparkedMap,
                 videoSyncSignal,
@@ -1372,6 +1400,7 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
                     isRowActive={isCurrentRow && isFeedInteractive}
                     rememberedDropIdx={rememberedDrop}
                     isScrollEnabled={isFeedInteractive && !isScrubbingVideo}
+                    autoplayEnabled={autoplayEnabled}
                     isMuted={isMuted}
                     splashReplayKey={splashReplayKey}
                     peekOffset={peekOffset}

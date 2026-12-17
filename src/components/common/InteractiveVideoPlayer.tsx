@@ -244,6 +244,8 @@ interface InteractiveVideoPlayerProps {
   edgeToEdge?: boolean;
   showAmbientGlow?: boolean;
   isActive: boolean;
+  /** When false (Autoplay Off), video starts paused on frame 1 until tapped. */
+  autoplayEnabled?: boolean;
   isMuted: boolean;
   onToggleMute: () => void;
   shouldSuppressTap?: () => boolean;
@@ -265,6 +267,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = Rea
   edgeToEdge = false,
   showAmbientGlow = false,
   isActive,
+  autoplayEnabled = true,
   isMuted,
   onToggleMute,
   shouldSuppressTap,
@@ -280,7 +283,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = Rea
 
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
+  const [isPaused, setIsPaused] = useState(!autoplayEnabled);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [showControls, setShowControls] = useState(false);
@@ -312,22 +315,22 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = Rea
   useEffect(() => {
     setImageLoaded(false);
     setImageFailed(false);
-    setIsPaused(false);
+    setIsPaused(!autoplayEnabled);
     setElapsedMs(0);
     setPlaybackRate(1);
     setShowControls(false);
     setScrubRatio(null);
     setIsScrubbing(false);
     clearAutoHideTimer();
-  }, [clearAutoHideTimer, dropId, durationMs, uri]);
+  }, [autoplayEnabled, clearAutoHideTimer, dropId, durationMs, uri]);
 
   useEffect(() => {
     if (splashReplayKey > 0) {
-      setIsPaused(false);
+      setIsPaused(!autoplayEnabled);
       setElapsedMs(0);
       setShowControls(false);
     }
-  }, [splashReplayKey]);
+  }, [autoplayEnabled, splashReplayKey]);
 
   // Apply seamless timestamp + pause + rate sync returning from Fullscreen Cinema
   useEffect(() => {

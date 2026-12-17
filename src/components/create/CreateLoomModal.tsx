@@ -48,6 +48,8 @@ interface CreateLoomModalProps {
   user: LoomUser | null;
   existingChannels: CtaChannel[];
   initialTitle?: string;
+  defaultDropAccess?: DropAccessMode;
+  followedCreators?: string[];
   insets: EdgeInsets;
   onClose: () => void;
   onJoinExistingCta: (channel: CtaChannel) => void;
@@ -88,6 +90,8 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = React.memo(({
   user: propUser,
   existingChannels,
   initialTitle,
+  defaultDropAccess = 'everyone',
+  followedCreators = [],
   insets,
   onClose,
   onJoinExistingCta,
@@ -98,7 +102,7 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = React.memo(({
   const [instructionInput, setInstructionInput] = useState('');
   const [selectedCategory, setSelectedCategory] =
     useState<CtaCategory>('Lifestyle');
-  const [dropAccess, setDropAccess] = useState<DropAccessMode>('everyone');
+  const [dropAccess, setDropAccess] = useState<DropAccessMode>(defaultDropAccess);
   const [selectedWindow, setSelectedWindow] = useState<LoomWindowHours>(
     DEFAULT_LOOM_WINDOW,
   );
@@ -129,7 +133,7 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = React.memo(({
       setTitleInput(initialTitle ? initialTitle.trim().toUpperCase().slice(0, 36) : '');
       setInstructionInput('');
       setSelectedCategory('Lifestyle');
-      setDropAccess('everyone');
+      setDropAccess(defaultDropAccess);
       setSelectedWindow(DEFAULT_LOOM_WINDOW);
       setSelectedDropLimit(DEFAULT_DROP_LIMIT);
       setCustomDropLimit('');
@@ -138,7 +142,7 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = React.memo(({
       setShowDiscardConfirm(false);
       setIsLaunching(false);
     }
-  }, [initialTitle, visible]);
+  }, [defaultDropAccess, initialTitle, visible]);
 
   useEffect(() => {
     return () => {
@@ -149,7 +153,7 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = React.memo(({
   const hasDraftContent =
     titleInput.trim().length > 0 ||
     instructionInput.trim().length > 0 ||
-    dropAccess !== 'everyone';
+    dropAccess !== defaultDropAccess;
 
   const handleBackIntercept = useCallback(() => {
     if (isLaunching) return true;
@@ -259,7 +263,12 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = React.memo(({
       // Seed Drop counts as 1/maxDrops — maxDrops - 1 spots remain open at launch.
       maxDrops: isCustomLimitInvalid ? null : resolvedDropLimit,
       dropAccess,
-      allowedDroppers: dropAccess === 'selected' ? allowedDroppers : [],
+      allowedDroppers:
+        dropAccess === 'selected'
+          ? allowedDroppers
+          : dropAccess === 'following'
+            ? [...followedCreators]
+            : [],
       formatRule: 'Mixed',
       baseDropsCount: 1,
       tunedInCount: 1,
@@ -282,7 +291,7 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = React.memo(({
   const AccessRowIcon =
     dropAccess === 'everyone'
       ? GlobeIcon
-      : dropAccess === 'followers'
+      : dropAccess === 'followers' || dropAccess === 'following'
         ? UsersIcon
         : LockIcon;
 
