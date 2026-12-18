@@ -78,7 +78,11 @@ interface DropCanvasCardProps {
   isPreview?: boolean;
   /** Collection viewer draws its own contributor + format chrome in the bottom dock. */
   isCollectionViewer?: boolean;
-  /** True on Home Feed's Tuned In tab where an origin micro-pill adds ~24px to the header. */
+  /** True strictly when rendered inside the Main Home Feed. */
+  isHomeFeed?: boolean;
+  /** True when the Home Feed top-right Drop counter pill (X/Y) is visible. */
+  hasCounterPill?: boolean;
+  /** True on Home Feed's Tuned In tab where an origin micro-pill adds ~26px to the header. */
   hasOriginBadge?: boolean;
   /** Returns true when parent scroll container just dragged, suppressing accidental reel pause */
   shouldSuppressTap?: () => boolean;
@@ -119,6 +123,8 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
   onToggleMute,
   isPreview = false,
   isCollectionViewer = false,
+  isHomeFeed = false,
+  hasCounterPill = false,
   hasOriginBadge = false,
   shouldSuppressTap,
   onScrubStateChange,
@@ -366,30 +372,32 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
       true,
     );
 
-    eqBar1.value = withRepeat(
-      withSequence(
-        withTiming(1.0, { duration: 280 }),
-        withTiming(0.28, { duration: 320 }),
-      ),
-      -1,
-      true,
-    );
-    eqBar2.value = withRepeat(
-      withSequence(
-        withTiming(0.32, { duration: 240 }),
-        withTiming(1.0, { duration: 260 }),
-      ),
-      -1,
-      true,
-    );
-    eqBar3.value = withRepeat(
-      withSequence(
-        withTiming(0.92, { duration: 340 }),
-        withTiming(0.25, { duration: 270 }),
-      ),
-      -1,
-      true,
-    );
+    if (!isHomeFeed) {
+      eqBar1.value = withRepeat(
+        withSequence(
+          withTiming(1.0, { duration: 280 }),
+          withTiming(0.28, { duration: 320 }),
+        ),
+        -1,
+        true,
+      );
+      eqBar2.value = withRepeat(
+        withSequence(
+          withTiming(0.32, { duration: 240 }),
+          withTiming(1.0, { duration: 260 }),
+        ),
+        -1,
+        true,
+      );
+      eqBar3.value = withRepeat(
+        withSequence(
+          withTiming(0.92, { duration: 340 }),
+          withTiming(0.25, { duration: 270 }),
+        ),
+        -1,
+        true,
+      );
+    }
 
     return () => {
       clearInterval(interval);
@@ -406,6 +414,7 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
     eqBar3,
     isActive,
     isFullBleedReel,
+    isHomeFeed,
     isPaused,
     kenBurnsScale,
     kenBurnsX,
@@ -537,12 +546,16 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
     Math.floor((reelElapsedMs + 250) / 1000),
   );
 
-  const homeHeaderExtra = hasOriginBadge ? 24 : 0;
+  const homeHeaderExtra = hasOriginBadge ? 26 : 0;
   const hudTopOffset = isPreview
     ? insets.top + 88
     : isCollectionViewer
       ? insets.top + 164
-      : insets.top + 114 + homeHeaderExtra;
+      : isHomeFeed && hasCounterPill
+        ? insets.top + 125 + homeHeaderExtra
+        : isHomeFeed
+          ? insets.top + 94 + homeHeaderExtra
+          : insets.top + 114 + homeHeaderExtra;
   const contributorBottom = isPreview
     ? Math.max(insets.bottom, 16) + 96
     : navHeight + 116;
@@ -555,7 +568,9 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
     ? insets.top + 86
     : isCollectionViewer
       ? Math.max(insets.top, 10) + 92
-      : insets.top + 120 + homeHeaderExtra;
+      : isHomeFeed
+        ? insets.top + 100 + homeHeaderExtra
+        : insets.top + 120 + homeHeaderExtra;
   const readingBottomPad = isPreview
     ? Math.max(insets.bottom, 16) + 96
     : isCollectionViewer
@@ -594,7 +609,9 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
     ? insets.top + 80
     : isCollectionViewer
       ? Math.max(insets.top, 10) + 78
-      : insets.top + 106 + homeHeaderExtra;
+      : isHomeFeed
+        ? insets.top + 88 + homeHeaderExtra
+        : insets.top + 106 + homeHeaderExtra;
   const feedPostBottom = isPreview
     ? Math.max(insets.bottom, 16) + 116 + feedOverlayReserve
     : isCollectionViewer
@@ -610,12 +627,17 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
     effectivePhotoRatio,
   );
 
+  const storySegmentedLineTop = Math.max(insets.top, 10) + 58;
+  const homeStorySegmentedLineTop = insets.top + 90 + homeHeaderExtra;
   const storyTopOffset = isPreview
     ? insets.top + 84
     : isCollectionViewer
       ? Math.max(insets.top, 10) + 74
-      : insets.top + 114 + homeHeaderExtra;
-  const storySegmentedLineTop = Math.max(insets.top, 10) + 58;
+      : isHomeFeed && hasCounterPill
+        ? insets.top + 134 + homeHeaderExtra
+        : isHomeFeed
+          ? insets.top + 102 + homeHeaderExtra
+          : insets.top + 114 + homeHeaderExtra;
   const storyCaptionBottom = isPreview
     ? Math.max(insets.bottom, 16) + 108
     : isCollectionViewer
@@ -664,9 +686,17 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
           shouldSuppressTap={shouldSuppressTap}
           splashReplayKey={splashReplayKey}
           onFrameChange={onStoryFrameChange}
-          showStorySegmentedLine={isCollectionViewer}
+          showStorySegmentedLine={isCollectionViewer || isHomeFeed}
           segmentedLineTopOffset={
-            isCollectionViewer ? storySegmentedLineTop : undefined
+            isCollectionViewer
+              ? storySegmentedLineTop
+              : isHomeFeed
+                ? homeStorySegmentedLineTop
+                : undefined
+          }
+          segmentedLineHorizontalInset={isHomeFeed ? 16 : 14}
+          segmentedLineTestIdPrefix={
+            isHomeFeed ? 'home-story' : 'viewer-story'
           }
         />
       )}
@@ -1069,9 +1099,10 @@ export const DropCanvasCard: React.FC<DropCanvasCardProps> = React.memo(({
         pointerEvents="none"
       />
 
-      {/* TYPE A HUD: REEL Pill + Equalizer Waveform + Sound Toggle (Full-Bleed Reel only) */}
-      {isFullBleedReel && (
+      {/* TYPE A HUD: REEL Pill + Equalizer Waveform + Sound Toggle (Non-Home-Feed Full-Bleed Reels only) */}
+      {isFullBleedReel && !isHomeFeed && (
         <View
+          testID="reel-top-right-hud"
           style={[styles.topRightHudRow, { top: hudTopOffset }]}
           pointerEvents="box-none"
         >

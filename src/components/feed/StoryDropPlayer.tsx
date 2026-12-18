@@ -40,10 +40,14 @@ interface StoryDropPlayerProps {
   splashReplayKey?: number;
   /** Fires strictly on discrete frame index changes (never per-ms ticks). */
   onFrameChange?: (dropId: string, frameIndex: number) => void;
-  /** Renders the Story-only smooth segmented line inside the Collection Viewer (false on Home Feed). */
+  /** Renders the Story-only smooth segmented line (Home Feed & Collection Viewer Stories). */
   showStorySegmentedLine?: boolean;
   /** Top Y offset for the segmented line when `showStorySegmentedLine` is true. */
   segmentedLineTopOffset?: number;
+  /** Horizontal inset for the Story segmented line (default 14; Home Feed uses 16). */
+  segmentedLineHorizontalInset?: number;
+  /** TestID prefix so Home Feed and Collection Viewer selectors remain distinct. */
+  segmentedLineTestIdPrefix?: string;
 }
 
 const DEFAULT_FRAME_MS = 5000;
@@ -73,6 +77,8 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
     onFrameChange,
     showStorySegmentedLine = false,
     segmentedLineTopOffset,
+    segmentedLineHorizontalInset = 14,
+    segmentedLineTestIdPrefix = 'viewer-story',
   }) => {
     const [frameIndex, setFrameIndex] = useState(0);
     const [frameRunId, setFrameRunId] = useState(0);
@@ -529,7 +535,9 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
       segmentedLineTopOffset ?? Math.max(0, topChromeOffset - 16);
     const estimatedSegmentWidth = Math.max(
       12,
-      (Math.max(120, width) - 28 - Math.max(0, frames.length - 1) * 4) /
+      (Math.max(120, width) -
+        segmentedLineHorizontalInset * 2 -
+        Math.max(0, frames.length - 1) * 4) /
         Math.max(1, frames.length),
     );
     const activeSegmentWidth =
@@ -625,11 +633,18 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
           accessibilityLabel={`Story frame ${safeIndex + 1} of ${frames.length}. Tap right for next, tap left for previous, hold to pause.`}
         />
 
-        {/* Story-Only Smooth Segmented Line (Collection Viewer ONLY; never on Home Feed) */}
+        {/* Story-Only Smooth Segmented Line (shown only when active Drop is a Story) */}
         {showStorySegmentedLine && frames.length > 0 && (
           <View
-            testID="viewer-story-segmented-line"
-            style={[styles.segmentedLineWrap, { top: resolvedLineTop }]}
+            testID={`${segmentedLineTestIdPrefix}-segmented-line`}
+            style={[
+              styles.segmentedLineWrap,
+              {
+                top: resolvedLineTop,
+                left: segmentedLineHorizontalInset,
+                right: segmentedLineHorizontalInset,
+              },
+            ]}
             pointerEvents="none"
             accessibilityLabel={`Story frame ${safeIndex + 1} of ${frames.length}`}
           >
@@ -640,19 +655,19 @@ export const StoryDropPlayer: React.FC<StoryDropPlayerProps> = React.memo(
               return (
                 <View
                   key={frame.id || `${dropId}-seg-${idx}`}
-                  testID={`viewer-story-segment-${idx}`}
+                  testID={`${segmentedLineTestIdPrefix}-segment-${idx}`}
                   onLayout={idx === 0 ? handleSegmentTrackLayout : undefined}
                   style={styles.segmentedTrack}
                 >
                   {isCompleted && (
                     <View
-                      testID={`viewer-story-segment-done-${idx}`}
+                      testID={`${segmentedLineTestIdPrefix}-segment-done-${idx}`}
                       style={styles.segmentedFillDone}
                     />
                   )}
                   {isCurrent && (
                     <Animated.View
-                      testID={`viewer-story-segment-active-${idx}`}
+                      testID={`${segmentedLineTestIdPrefix}-segment-active-${idx}`}
                       style={[
                         styles.segmentedFillActive,
                         {

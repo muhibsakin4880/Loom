@@ -25,7 +25,6 @@ import {
 import { ResolvedDropContent, resolveDropContent } from '../../utils/dropContent';
 import { triggerLightHaptic } from '../../utils/haptics';
 import { FlashCountdownPill } from '../common/UrgencySurfaces';
-import { LoomSegmentedRail } from './LoomSegmentedRail';
 
 interface TopOverlayHeaderProps {
   insets: EdgeInsets;
@@ -34,10 +33,8 @@ interface TopOverlayHeaderProps {
   onSelectTab: (tab: FeedTab) => void;
   channel: CtaChannel | null;
   activeDropIndex: number;
-  activeStoryFrameIndex?: number;
   isTunedIn: boolean;
   originBadge?: string | null;
-  onSelectDropIndex?: (index: number) => void;
   onToggleTuneIn?: (channel: CtaChannel) => void;
   onOpenCreatorProfile?: (handle: string) => void;
   onCountdownExpire?: () => void;
@@ -76,18 +73,23 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = React.memo(({
   onSelectTab,
   channel,
   activeDropIndex,
-  activeStoryFrameIndex = 0,
   isTunedIn,
   originBadge,
-  onSelectDropIndex,
   onToggleTuneIn,
   onOpenCreatorProfile,
   onCountdownExpire,
 }) => {
-  const activeDrop = channel?.drops[activeDropIndex];
-  const activeBadgeLabel: ResolvedDropContent['badgeLabel'] = activeDrop
-    ? resolveDropContent(activeDrop).badgeLabel
-    : 'PHOTO';
+  const totalDrops = channel?.drops.length ?? 0;
+  const safeDropIndex =
+    totalDrops > 0 ? Math.min(totalDrops - 1, Math.max(0, activeDropIndex)) : 0;
+  const activeDrop = channel?.drops[safeDropIndex];
+  const resolvedActiveDrop = activeDrop ? resolveDropContent(activeDrop) : null;
+  const activeBadgeLabel: ResolvedDropContent['badgeLabel'] =
+    resolvedActiveDrop?.badgeLabel ?? 'PHOTO';
+  const isActiveStory =
+    resolvedActiveDrop?.mediaType === 'story' &&
+    resolvedActiveDrop.storyFrames.length > 0;
+  const showDropCounter = Boolean(channel && totalDrops > 1);
   const isCompactWidth = viewportWidth < 378;
   const isNarrowMeta = viewportWidth < 430;
   const hasUrgencyPill = Boolean(
@@ -150,7 +152,7 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = React.memo(({
         locations={[0, 0.45, 0.78, 1]}
         style={[
           styles.topVignette,
-          { height: insets.top + (originBadge ? 172 : 148) },
+          { height: insets.top + (originBadge ? 156 : 132) },
         ]}
         pointerEvents="none"
       />
@@ -310,18 +312,37 @@ export const TopOverlayHeader: React.FC<TopOverlayHeaderProps> = React.memo(({
               />
             </View>
           </View>
-        </Animated.View>
-      )}
 
-      {/* Row 3: Unified Loom Segmented Rail (Solid bars + Dotted Story segments) */}
-      {channel && (
-        <LoomSegmentedRail
-          drops={channel.drops}
-          activeDropIndex={activeDropIndex}
-          activeStoryFrameIndex={activeStoryFrameIndex}
-          onSelectDropIndex={onSelectDropIndex}
-          style={styles.headerRail}
-        />
+          {showDropCounter && (
+            <View
+              style={[
+                styles.dropCounterRow,
+                isActiveStory && styles.dropCounterRowStory,
+              ]}
+              pointerEvents="none"
+            >
+              <View
+                testID="home-drop-counter-pill"
+                pointerEvents="none"
+                style={styles.dropCounterPillOuter}
+              >
+                <GlassSurface
+                  borderRadius={999}
+                  intensity={24}
+                  pointerEvents="none"
+                  style={styles.dropCounterPill}
+                >
+                  <Text
+                    testID="home-drop-counter-text"
+                    style={styles.dropCounterText}
+                  >
+                    {safeDropIndex + 1}/{totalDrops}
+                  </Text>
+                </GlassSurface>
+              </View>
+            </View>
+          )}
+        </Animated.View>
       )}
     </View>
   );
@@ -410,8 +431,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    height: 20,
     paddingHorizontal: 9,
-    paddingVertical: 3,
     marginBottom: 6,
     borderRadius: 999,
     backgroundColor: 'rgba(18, 18, 22, 0.72)',
@@ -427,6 +448,7 @@ const styles = StyleSheet.create({
   originText: {
     fontFamily: FONTS.bold,
     fontSize: 10.5,
+    lineHeight: 14,
     color: COLORS.zincLight,
     letterSpacing: 0.2,
   },
@@ -435,7 +457,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 6,
-    minHeight: 28,
+    height: 28,
   },
   metaLeftGroup: {
     flex: 1,
@@ -495,7 +517,32 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,
   },
-  headerRail: {
-    marginTop: 8,
+  dropCounterRow: {
+    alignItems: 'flex-end',
+    marginTop: 9,
+  },
+  dropCounterRowStory: {
+    // 6px below metaRow + 3px Story segmented line + 9px clearance below line
+    marginTop: 18,
+  },
+  dropCounterPillOuter: {
+    alignSelf: 'flex-end',
+  },
+  dropCounterPill: {
+    backgroundColor: 'rgba(9, 9, 11, 0.68)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dropCounterText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 11.5,
+    lineHeight: 14,
+    color: COLORS.white,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
   },
 });

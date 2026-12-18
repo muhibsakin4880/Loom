@@ -137,7 +137,6 @@ interface VerticalCtaRowProps {
   ) => void;
   shouldSuppressTap: () => boolean;
   onScrubStateChange: (isScrubbing: boolean) => void;
-  onStoryFrameChange?: (dropId: string, frameIndex: number) => void;
 }
 
 function getDomScrollElement(
@@ -249,7 +248,6 @@ const VerticalCtaRow: React.FC<VerticalCtaRowProps> = React.memo(
     onHorizontalIndexCommit,
     shouldSuppressTap,
     onScrubStateChange,
-    onStoryFrameChange,
   }) => {
     const listRef = useRef<FlatList<DropItem> | null>(null);
     const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -400,6 +398,7 @@ const VerticalCtaRow: React.FC<VerticalCtaRowProps> = React.memo(
             isMuted,
             sparkedMap,
             videoSyncSignal,
+            hasCounterPill: channel.drops.length > 1,
           }}
           renderItem={({ item, index }) => {
             const isItemSparked = Boolean(sparkedMap[item.id]);
@@ -419,6 +418,8 @@ const VerticalCtaRow: React.FC<VerticalCtaRowProps> = React.memo(
                   height={feedHeight}
                   insets={insets}
                   navHeight={0}
+                  isHomeFeed
+                  hasCounterPill={channel.drops.length > 1}
                   hasOriginBadge={feedTab === 'tuned_in'}
                   isSelectedSlide={isCurrentRow && index === rememberedDropIdx}
                   isActive={isRowActive && index === rememberedDropIdx}
@@ -450,7 +451,6 @@ const VerticalCtaRow: React.FC<VerticalCtaRowProps> = React.memo(
                   onOpenReadingView={(drop) => onOpenReadingView(channel, drop)}
                   onOpenMediaPreview={onOpenMediaPreview}
                   onOpenComments={(drop) => onOpenComments(channel, drop)}
-                  onStoryFrameChange={onStoryFrameChange}
                 />
               </View>
             );
@@ -535,21 +535,6 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
   const isMuted =
     controlledMuted !== undefined ? controlledMuted : internalMuted;
   const [isScrubbingVideo, setIsScrubbingVideo] = useState(false);
-  const [activeStoryFrame, setActiveStoryFrame] = useState<{
-    dropId: string;
-    frameIndex: number;
-  } | null>(null);
-
-  const handleStoryFrameChange = useCallback(
-    (dropId: string, frameIndex: number) => {
-      setActiveStoryFrame((prev) =>
-        prev && prev.dropId === dropId && prev.frameIndex === frameIndex
-          ? prev
-          : { dropId, frameIndex },
-      );
-    },
-    [],
-  );
 
   const isFeedInteractive =
     isFocused && splashFinished && !isOverlayOpen && channels.length > 0;
@@ -1203,19 +1188,6 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
     [feedFade, feedTab],
   );
 
-  const handleJumpToDrop = useCallback(
-    (targetIdx: number) => {
-      if (!activeChannel) return;
-      scrollToDropIndex(
-        activeChannel.id,
-        targetIdx,
-        activeChannel.drops.length,
-        true,
-      );
-    },
-    [activeChannel, scrollToDropIndex],
-  );
-
   const handleToggleSpark = useCallback(() => {
     if (!activeChannel || !activeDrop) return;
     triggerLightHaptic();
@@ -1412,7 +1384,6 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
                     onHorizontalIndexCommit={handleHorizontalIndexCommit}
                     shouldSuppressTap={shouldSuppressTap}
                     onScrubStateChange={setIsScrubbingVideo}
-                    onStoryFrameChange={handleStoryFrameChange}
                   />
                 );
               }}
@@ -1428,14 +1399,8 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
           onSelectTab={handleSelectFeedTab}
           channel={activeChannel}
           activeDropIndex={activeDropIdx}
-          activeStoryFrameIndex={
-            activeDrop && activeStoryFrame?.dropId === activeDrop.id
-              ? activeStoryFrame.frameIndex
-              : 0
-          }
           isTunedIn={isCurrentChannelTuned}
           originBadge={originBadge}
-          onSelectDropIndex={handleJumpToDrop}
           onToggleTuneIn={onToggleTuneIn}
           onOpenCreatorProfile={onOpenCreatorProfile}
           onCountdownExpire={onCountdownExpire}
