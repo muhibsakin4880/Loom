@@ -25,6 +25,7 @@ export const CTA_CHANNELS: CtaChannel[] = [
   // Vertical CTA #1: Default Landing Mixed Showcase (demos all 4 formats back-to-back horizontally)
   {
     id: 'cta-vibe',
+    numericId: '21212564',
     title: "WHAT'S YOUR VIBE RIGHT NOW?",
     instruction: '📷 Photo · 🎬 Reel · ✍️ Status & Story',
     category: 'Fun',
@@ -376,6 +377,7 @@ export const CTA_CHANNELS: CtaChannel[] = [
   // Vertical CTA #2: Dedicated Reel Channel
   {
     id: 'cta-city',
+    numericId: '48392017',
     title: '10-SEC CITY VIEW',
     category: 'City',
     architectHandle: '@mateo_v',
@@ -577,6 +579,7 @@ export const CTA_CHANNELS: CtaChannel[] = [
   // Vertical CTA #3: Dedicated Text Status Channel
   {
     id: 'cta-status',
+    numericId: '73910428',
     title: 'CURRENT STATUS IN 1 LINE',
     category: 'Lifestyle',
     architectHandle: '@nadia',
@@ -728,6 +731,7 @@ export const CTA_CHANNELS: CtaChannel[] = [
   // Vertical CTA #4: Dedicated Photo Channel (Pre-seeded Architected Loom #1 for @you)
   {
     id: 'cta-workspace',
+    numericId: '56284913',
     title: 'SHOW YOUR WORKSPACE',
     instruction: 'Keep it real — no cleaning up first!',
     category: 'Lifestyle',
@@ -984,6 +988,7 @@ export const CTA_CHANNELS: CtaChannel[] = [
   // Vertical CTA #5: Dedicated Story / Opinion Channel (Pre-seeded Demo: Followers-only dropping by @sara_dev)
   {
     id: 'cta-opinion',
+    numericId: '89421605',
     title: 'UNPOPULAR OPINION',
     category: 'Opinion',
     architectHandle: '@sara_dev',
@@ -1142,6 +1147,7 @@ export const CTA_CHANNELS: CtaChannel[] = [
   // Pre-seeded Architected Loom #2 for @you: LATE NIGHT COFFEE (Mixed · 3.8k drops · 11.2k views)
   {
     id: 'cta-coffee',
+    numericId: '31749286',
     title: 'LATE NIGHT COFFEE',
     instruction: 'Desk cup, café vibe, or 2 AM pour.',
     category: 'Lifestyle',
@@ -1251,6 +1257,7 @@ export const CTA_CHANNELS: CtaChannel[] = [
   // Pre-seeded Architected Loom #3 for @you: 1-LINE LIFE LESSON (Text Status · 920 drops · 2.7k views)
   {
     id: 'cta-lesson',
+    numericId: '64501839',
     title: '1-LINE LIFE LESSON',
     instruction: 'One honest sentence you learned the hard way.',
     category: 'Opinion',
@@ -1362,6 +1369,7 @@ export const CTA_CHANNELS: CtaChannel[] = [
   // Vertical CTA #8: Pre-seeded Demo Loom for Invite-Only ('selected') Drop Access Control
   {
     id: 'cta-studio',
+    numericId: '92847153',
     title: 'LATE NIGHT STUDIO',
     instruction: 'Trusted night-owl collaborators only — everyone welcome to watch.',
     category: 'Lifestyle',

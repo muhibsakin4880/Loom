@@ -1,5 +1,6 @@
 import { DiscoverCreatorItem } from '../data/creatorProfiles';
 import { CtaChannel } from '../types/loom';
+import { isEightDigitNumericId } from './loomId';
 
 export interface DiscoverSearchResults {
   query: string;
@@ -109,7 +110,29 @@ export function findHighlightRange(
   return null;
 }
 
-function scoreExactLoom(channel: CtaChannel, cleanQuery: string, tokens: string[]): number {
+function scoreExactLoom(
+  channel: CtaChannel,
+  cleanQuery: string,
+  rawTrimmedQuery: string,
+  tokens: string[],
+): number {
+  const numericId = channel.numericId ?? '';
+  const isPureNumericInput = /^\d+$/.test(rawTrimmedQuery);
+  const isExactNumericId =
+    isEightDigitNumericId(rawTrimmedQuery) && numericId === rawTrimmedQuery;
+
+  // Invite-Only Looms stay hidden from partial/casual matches and resolve
+  // ONLY on an exact full 8-digit numeric ID lookup.
+  if ((channel.dropAccess ?? 'everyone') === 'selected') {
+    return isExactNumericId ? 1200 : 0;
+  }
+
+  if (isExactNumericId) return 1200;
+  if (isPureNumericInput && rawTrimmedQuery.length >= 2 && numericId) {
+    if (numericId.startsWith(rawTrimmedQuery)) return 960;
+    if (rawTrimmedQuery.length >= 3 && numericId.includes(rawTrimmedQuery)) return 820;
+  }
+
   const titleLower = channel.title.toLowerCase();
   const categoryLower = (channel.category || '').toLowerCase();
   const rawInstruction = channel.instruction?.trim() || '';
@@ -282,7 +305,7 @@ export function searchDiscoverCatalogue(
 
   const exactLoomScored: Array<{ item: CtaChannel; score: number }> = [];
   for (const ch of channels) {
-    const score = scoreExactLoom(ch, cleanQuery, tokens);
+    const score = scoreExactLoom(ch, cleanQuery, query, tokens);
     if (score > 0) {
       exactLoomScored.push({ item: ch, score });
     }
@@ -306,9 +329,12 @@ export function searchDiscoverCatalogue(
   const exactCreators = exactCreatorScored.map((e) => e.item);
   const exactCreatorHandles = new Set(exactCreators.map((c) => c.handle));
 
-  // Always compute Similar Looms excluding exact matches & user-removed suggestions
+  // Always compute Similar Looms excluding exact matches, invite-only Looms, & user-removed suggestions
   const remainingLooms = channels.filter(
-    (ch) => !exactLoomIds.has(ch.id) && !dismissedIds.has(`loom:${ch.id}`),
+    (ch) =>
+      (ch.dropAccess ?? 'everyone') !== 'selected' &&
+      !exactLoomIds.has(ch.id) &&
+      !dismissedIds.has(`loom:${ch.id}`),
   );
   const similarLooms = remainingLooms
     .map((ch) => ({

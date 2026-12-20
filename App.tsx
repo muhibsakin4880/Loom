@@ -9,7 +9,6 @@ import {
   ViewStyle,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import * as Clipboard from 'expo-clipboard';
 import * as SplashScreen from 'expo-splash-screen';
 import * as SystemUI from 'expo-system-ui';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -70,6 +69,7 @@ import { AuthBottomSheet } from './src/components/auth/AuthBottomSheet';
 import { QuickDropModal } from './src/components/drop/QuickDropModal';
 import { CreateLoomModal } from './src/components/create/CreateLoomModal';
 import { DropAccessSheet } from './src/components/common/DropAccessSheet';
+import { ShareLoomSheet } from './src/components/common/ShareLoomSheet';
 import {
   FullscreenVideoModal,
   FullscreenVideoSession,
@@ -100,6 +100,8 @@ import {
 } from './src/utils/dropAccess';
 import { formatCompactCount } from './src/utils/format';
 import { setHapticsEnabled, triggerLightHaptic } from './src/utils/haptics';
+import { copyTextToClipboard } from './src/utils/clipboard';
+import { generateUniqueLoomId } from './src/utils/loomId';
 import { computeCreatorInsights } from './src/utils/profileMetrics';
 import {
   getClosedPillLabel,
@@ -240,6 +242,9 @@ function LoomAppContent() {
   const [accessInfoChannelId, setAccessInfoChannelId] = useState<string | null>(
     null,
   );
+  const [shareSheetChannelId, setShareSheetChannelId] = useState<string | null>(
+    null,
+  );
   const [readingTarget, setReadingTarget] = useState<{
     channelId: string;
     dropId: string;
@@ -373,6 +378,14 @@ function LoomAppContent() {
     [accessInfoChannelId, channelsState],
   );
 
+  const shareSheetChannel = useMemo(
+    () =>
+      shareSheetChannelId
+        ? channelsState.find((ch) => ch.id === shareSheetChannelId) ?? null
+        : null,
+    [channelsState, shareSheetChannelId],
+  );
+
   const readingEntry = useMemo(() => {
     if (!readingTarget) return null;
     const ch = visibleChannels.find((item) => item.id === readingTarget.channelId);
@@ -395,6 +408,7 @@ function LoomAppContent() {
     activeCreatorHandle !== null ||
     accessInfoChannel !== null ||
     editAccessChannel !== null ||
+    shareSheetChannel !== null ||
     readingEntry !== null ||
     commentsEntry !== null ||
     mediaPreviewDrop !== null ||
@@ -1100,13 +1114,9 @@ function LoomAppContent() {
 
       const shareNewDrop = async () => {
         triggerLightHaptic();
-        try {
-          await Clipboard.setStringAsync(
-            `https://loom.social/cta/${targetChannel.id}/drop/${enrichedDrop.id}`,
-          );
-        } catch {
-          // Clipboard fallback ignored cleanly in restricted environments
-        }
+        await copyTextToClipboard(
+          `https://loom.app/${targetChannel.numericId}/drop/${enrichedDrop.id}`,
+        );
         showToast(
           { message: 'Loom Drop link copied — ready to share' },
           2200,
@@ -1222,11 +1232,7 @@ function LoomAppContent() {
 
   const handleShareArchitectInvite = useCallback(
     async (channel: CtaChannel) => {
-      try {
-        await Clipboard.setStringAsync(`https://loom.social/cta/${channel.id}`);
-      } catch {
-        // Clipboard fallback ignored cleanly
-      }
+      await copyTextToClipboard(`https://loom.app/${channel.numericId}`);
       showToast(
         { message: 'Architect invite link copied — invite the first 5 droppers!' },
         3200,
@@ -1241,6 +1247,8 @@ function LoomAppContent() {
       const defaultComments = userSettingsRef.current.defaultComments;
       const stampedChannel: CtaChannel = {
         ...newChannel,
+        numericId:
+          newChannel.numericId || generateUniqueLoomId(channelsRef.current),
         drops: newChannel.drops.map((d) => ({
           ...d,
           commentAccess: d.commentAccess ?? defaultComments,
@@ -1283,22 +1291,14 @@ function LoomAppContent() {
     const cleanHandle = user.handle.startsWith('@')
       ? user.handle.slice(1)
       : user.handle;
-    try {
-      await Clipboard.setStringAsync(`https://loom.social/@${cleanHandle}`);
-    } catch {
-      // Clipboard fallback ignored cleanly
-    }
+    await copyTextToClipboard(`https://loom.app/@${cleanHandle}`);
     showToast({ message: 'Profile link copied — share your Looms' }, 2400);
   }, [showToast, user]);
 
   const handleShareCreatorProfile = useCallback(
     async (handle: string) => {
       const cleanHandle = handle.startsWith('@') ? handle.slice(1) : handle;
-      try {
-        await Clipboard.setStringAsync(`https://loom.social/@${cleanHandle}`);
-      } catch {
-        // Clipboard fallback ignored cleanly
-      }
+      await copyTextToClipboard(`https://loom.app/@${cleanHandle}`);
       showToast({ message: `Profile link copied · @${cleanHandle}` }, 2400);
     },
     [showToast],
@@ -1306,11 +1306,7 @@ function LoomAppContent() {
 
   const handleShareLoomFromProfile = useCallback(
     async (channel: CtaChannel) => {
-      try {
-        await Clipboard.setStringAsync(`https://loom.social/cta/${channel.id}`);
-      } catch {
-        // Clipboard fallback ignored cleanly
-      }
+      await copyTextToClipboard(`https://loom.app/${channel.numericId}`);
       showToast({ message: `Invite link copied · ${channel.title}` }, 2400);
     },
     [showToast],
@@ -1318,13 +1314,9 @@ function LoomAppContent() {
 
   const handleShareDropFromProfile = useCallback(
     async (channel: CtaChannel, drop: DropItem) => {
-      try {
-        await Clipboard.setStringAsync(
-          `https://loom.social/cta/${channel.id}/drop/${drop.id}`,
-        );
-      } catch {
-        // Clipboard fallback ignored cleanly
-      }
+      await copyTextToClipboard(
+        `https://loom.app/${channel.numericId}/drop/${drop.id}`,
+      );
       showToast({ message: 'Loom Drop link copied — ready to share' }, 2400);
     },
     [showToast],
@@ -1344,6 +1336,9 @@ function LoomAppContent() {
       if (gridDestinationChannelId === channel.id) {
         setGridDestinationChannelId(null);
       }
+      if (shareSheetChannelId === channel.id) {
+        setShareSheetChannelId(null);
+      }
       if (profileViewerTarget?.channelId === channel.id) {
         setProfileViewerTarget(null);
       }
@@ -1358,6 +1353,7 @@ function LoomAppContent() {
       gridDestinationChannelId,
       profileViewerTarget?.channelId,
       readingTarget?.channelId,
+      shareSheetChannelId,
       showToast,
     ],
   );
@@ -1436,6 +1432,7 @@ function LoomAppContent() {
     setActiveCreatorHandle(null);
     setAccessInfoChannelId(null);
     setEditAccessChannelId(null);
+    setShareSheetChannelId(null);
     setReadingTarget(null);
     setCommentsTarget(null);
     setMediaPreviewDrop(null);
@@ -1456,27 +1453,17 @@ function LoomAppContent() {
     );
   }, [channelsState, showToast]);
 
-  const handleShareCtaFromGrid = useCallback(
-    async (channel: CtaChannel) => {
-      try {
-        await Clipboard.setStringAsync(`https://loom.social/cta/${channel.id}`);
-      } catch {
-        // Clipboard fallback ignored cleanly
-      }
-      showToast({ message: 'Loom CTA link copied — ready to share' }, 2400);
-    },
-    [showToast],
-  );
+  const handleOpenShareSheet = useCallback((channel: CtaChannel) => {
+    setShareSheetChannelId(channel.id);
+  }, []);
 
   /** Cooling-nudge Share: copies link AND instantly revives an owned cooling Loom. */
   const handleCoolingShare = useCallback(
     (channel: CtaChannel) => {
-      void Clipboard.setStringAsync(`https://loom.social/cta/${channel.id}`).catch(
-        () => {},
-      );
+      void copyTextToClipboard(`https://loom.app/${channel.numericId}`);
       const revived = revivePulseForChannel(channel.id);
       if (!revived) {
-        showToast({ message: 'Loom CTA link copied — ready to share' }, 2400);
+        showToast({ message: 'Loom link copied — ready to share' }, 2400);
       }
     },
     [revivePulseForChannel, showToast],
@@ -1564,6 +1551,7 @@ function LoomAppContent() {
     setProfileViewerTarget(null);
     setActiveCreatorHandle(null);
     setEditAccessChannelId(null);
+    setShareSheetChannelId(null);
     setReadingTarget(null);
     setCommentsTarget(null);
     setMediaPreviewDrop(null);
@@ -1584,6 +1572,7 @@ function LoomAppContent() {
     setActiveCreatorHandle(null);
     setAccessInfoChannelId(null);
     setEditAccessChannelId(null);
+    setShareSheetChannelId(null);
     setReadingTarget(null);
     setCommentsTarget(null);
     setMediaPreviewDrop(null);
@@ -1675,6 +1664,7 @@ function LoomAppContent() {
     setActiveCreatorHandle(null);
     setAccessInfoChannelId(null);
     setEditAccessChannelId(null);
+    setShareSheetChannelId(null);
     setReadingTarget(null);
     setCommentsTarget(null);
     setMediaPreviewDrop(null);
@@ -1942,6 +1932,7 @@ function LoomAppContent() {
     activeCreatorHandle !== null ||
     accessInfoChannel !== null ||
     editAccessChannel !== null ||
+    shareSheetChannel !== null ||
     readingEntry !== null ||
     commentsEntry !== null ||
     mediaPreviewDrop !== null ||
@@ -1991,6 +1982,7 @@ function LoomAppContent() {
           onOpenComments={handleOpenComments}
           onOpenOwnVideoMenu={handleOpenOwnVideoMenu}
           onOpenFullscreenVideo={handleOpenHomeFullscreenVideo}
+          onShareChannel={handleOpenShareSheet}
           onShowToast={handleShowToastSimple}
         />
       </PersistentTabScene>
@@ -2075,7 +2067,7 @@ function LoomAppContent() {
           onOpenInsights={handleOpenOwnInsights}
           onToggleTuneIn={handleRequestTuneIn}
           onOpenCreatorProfile={handleOpenCreatorProfile}
-          onShareLoom={handleShareLoomFromProfile}
+          onShareLoom={handleOpenShareSheet}
           onSelectLoom={handleOpenCtaGrid}
           onOpenLoomMenu={handleOpenLoomMenu}
           onSelectDrop={handleSelectDropFromProfile}
@@ -2175,10 +2167,12 @@ function LoomAppContent() {
           activeCreatorHandle !== null ||
           accessInfoChannel !== null ||
           editAccessChannel !== null ||
+          shareSheetChannel !== null ||
           readingEntry !== null ||
           commentsEntry !== null ||
           mediaPreviewDrop !== null ||
           fullscreenVideoSession !== null ||
+          shareSheetChannel !== null ||
           insightsTarget !== null ||
           pendingAuthAction !== null ||
           quickDropChannel !== null ||
@@ -2194,7 +2188,7 @@ function LoomAppContent() {
         followedCreators={effectiveFollowedCreators}
         currentUserHandle={user?.handle ?? null}
         onClose={handleCloseGridDestination}
-        onShareCta={handleShareCtaFromGrid}
+        onShareCta={handleOpenShareSheet}
         onRequestSpark={handleRequestSpark}
         onOpenDrop={handleOpenDropFromGrid}
         onRequestUpload={handleRequestDrop}
@@ -2223,6 +2217,7 @@ function LoomAppContent() {
           readingEntry !== null ||
           mediaPreviewDrop !== null ||
           fullscreenVideoSession !== null ||
+          shareSheetChannel !== null ||
           insightsTarget !== null ||
           pendingAuthAction !== null ||
           quickDropChannel !== null ||
@@ -2249,6 +2244,7 @@ function LoomAppContent() {
             (readingEntry !== null || commentsEntry !== null)) ||
           mediaPreviewDrop !== null ||
           fullscreenVideoSession !== null ||
+          shareSheetChannel !== null ||
           insightsTarget !== null ||
           pendingAuthAction !== null ||
           quickDropChannel !== null ||
@@ -2273,7 +2269,7 @@ function LoomAppContent() {
           handleOpenCtaGrid(ch);
         }}
         onRequestSpark={handleRequestSpark}
-        onShareCta={handleShareCtaFromGrid}
+        onShareCta={handleOpenShareSheet}
         onOpenReadingView={(ch, drop) =>
           setReadingTarget({ channelId: ch.id, dropId: drop.id })
         }
@@ -2410,6 +2406,15 @@ function LoomAppContent() {
             nextAllowed,
           );
         }}
+      />
+
+      {/* Loom Share Sheet (Raw 8-digit Numeric ID + Link + Share) */}
+      <ShareLoomSheet
+        channel={shareSheetChannel}
+        insets={insets}
+        zIndex={96}
+        onClose={() => setShareSheetChannelId(null)}
+        onShowToast={(message) => showToast({ message }, 2200)}
       />
 
       {/* Just-In-Time 1-Tap Auth Bottom Sheet */}

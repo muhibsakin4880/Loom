@@ -187,6 +187,8 @@ export interface DropItem {
 
 export interface CtaChannel {
   id: string;
+  /** Platform-generated immutable 8-digit purely numeric ID (10000000–99999999). */
+  numericId: string;
   title: string;
   instruction?: string;
   category?: CtaCategory;

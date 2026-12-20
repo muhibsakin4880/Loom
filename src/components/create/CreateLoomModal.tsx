@@ -23,6 +23,7 @@ import {
   CTA_CATEGORIES,
   findSimilarLiveCtas,
 } from '../../utils/ctaMatcher';
+import { generateUniqueLoomId } from '../../utils/loomId';
 import {
   formatDropAccessPreviewTag,
   formatDropAccessSelectorLabel,
@@ -249,6 +250,7 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = React.memo(({
 
     const newChannel: CtaChannel = {
       id: newChannelId,
+      numericId: generateUniqueLoomId(existingChannels),
       title: normalizedTitle,
       instruction: trimmedInstruction.length > 0 ? trimmedInstruction : undefined,
       category: selectedCategory,

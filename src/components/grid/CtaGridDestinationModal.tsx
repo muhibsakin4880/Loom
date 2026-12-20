@@ -32,6 +32,8 @@ import { SmoothPressable } from '../common/SmoothPressable';
 import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
 import {
   ArrowLeftIcon,
+  CheckIcon,
+  CopyIcon,
   LandscapeVideoIcon,
   LockIcon,
   MixedLayersIcon,
@@ -41,6 +43,7 @@ import {
   StoryFramesIcon,
   UsersIcon,
 } from '../icons/LoomIcons';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import {
   formatCompactCount,
   formatDurationMMSS,
@@ -303,8 +306,10 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
     const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');
     const [nearMeOnly, setNearMeOnly] = useState(false);
     const [measuredGridWidth, setMeasuredGridWidth] = useState(0);
+    const [idCopied, setIdCopied] = useState(false);
 
     const gridScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+    const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const prevChannelIdRef = useRef<string | null>(null);
     const prevPulseRef = useRef<number>(newDropPulse);
     const cachedChannelRef = useRef<CtaChannel | null>(null);
@@ -320,6 +325,12 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
 
     // Reset internal state cleanly when opening a new channel
     useEffect(() => {
+      if (copyResetTimerRef.current) {
+        clearTimeout(copyResetTimerRef.current);
+        copyResetTimerRef.current = null;
+      }
+      setIdCopied(false);
+
       if (visible && propChannel) {
         if (prevChannelIdRef.current !== propChannel.id) {
           prevChannelIdRef.current = propChannel.id;
@@ -332,6 +343,15 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
         prevChannelIdRef.current = null;
       }
     }, [edgeSwipeX, propChannel, visible]);
+
+    useEffect(() => {
+      return () => {
+        if (copyResetTimerRef.current) {
+          clearTimeout(copyResetTimerRef.current);
+          copyResetTimerRef.current = null;
+        }
+      };
+    }, []);
 
     // Show the newly published Drop at the top right after publishing inside Grid
     useEffect(() => {
@@ -628,6 +648,52 @@ export const CtaGridDestinationModal: React.FC<CtaGridDestinationModalProps> =
                     </Text>
                   </Pressable>
                 )}
+
+                {channel.numericId ? (
+                  <Pressable
+                    testID="loom-room-id-pill"
+                    onPress={async () => {
+                      triggerLightHaptic();
+                      await copyTextToClipboard(channel.numericId);
+                      if (copyResetTimerRef.current) {
+                        clearTimeout(copyResetTimerRef.current);
+                      }
+                      setIdCopied(true);
+                      copyResetTimerRef.current = setTimeout(() => {
+                        setIdCopied(false);
+                        copyResetTimerRef.current = null;
+                      }, 1500);
+                    }}
+                    style={({ pressed }) => [
+                      styles.loomIdPill,
+                      idCopied && styles.loomIdPillCopied,
+                      pressed && styles.pressedSoft,
+                    ]}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      idCopied
+                        ? 'Copied Loom ID'
+                        : `Copy Loom ID ${channel.numericId}`
+                    }
+                  >
+                    <Text
+                      testID="loom-room-id-text"
+                      style={[
+                        styles.loomIdText,
+                        idCopied && styles.loomIdTextCopied,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {idCopied ? 'Copied' : channel.numericId}
+                    </Text>
+                    {idCopied ? (
+                      <CheckIcon size={11} color={COLORS.coralGlow} />
+                    ) : (
+                      <CopyIcon size={11} color={COLORS.zincMuted} />
+                    )}
+                  </Pressable>
+                ) : null}
 
                 <Text style={styles.countText}>
                   {formatCompactCount(channel.baseDropsCount)}{' '}
@@ -1171,6 +1237,31 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.semiBold,
     fontSize: 11,
     color: COLORS.zincLight,
+  },
+  loomIdPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.10)',
+  },
+  loomIdPillCopied: {
+    backgroundColor: 'rgba(255, 79, 43, 0.12)',
+    borderColor: 'rgba(255, 79, 43, 0.35)',
+  },
+  loomIdText: {
+    fontFamily: FONTS.medium,
+    fontSize: 11.5,
+    color: COLORS.zincMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  loomIdTextCopied: {
+    fontFamily: FONTS.semiBold,
+    color: COLORS.coralGlow,
   },
   countText: {
     fontFamily: FONTS.semiBold,

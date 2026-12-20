@@ -1044,3 +1044,26 @@ export const EyeOffIcon: React.FC<IconProps> = ({
     />
   </Svg>
 );
+
+export const CopyIcon: React.FC<IconProps> = ({
+  size = 15,
+  color = COLORS.zincMuted,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Rect
+      x={8.5}
+      y={8.5}
+      width={11}
+      height={11}
+      rx={2.2}
+      stroke={color}
+      strokeWidth={1.85}
+    />
+    <Path
+      d="M5.5 15.5H5.2C4.26 15.5 3.5 14.74 3.5 13.8V5.2C3.5 4.26 4.26 3.5 5.2 3.5H13.8C14.74 3.5 15.5 4.26 15.5 5.2V5.5"
+      stroke={color}
+      strokeWidth={1.85}
+      strokeLinecap="round"
+    />
+  </Svg>
+);

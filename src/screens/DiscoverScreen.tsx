@@ -384,7 +384,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = React.memo(({
             onFocus={() => setIsSearchFocused(true)}
             onBlur={() => setIsSearchFocused(false)}
             onSubmitEditing={handleSubmitSearch}
-            placeholder="Search Looms, topics, or @creators..."
+            placeholder="Search Looms, ID, or @creators..."
             placeholderTextColor={COLORS.zincDim}
             style={[
               styles.searchInput,
@@ -713,8 +713,16 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = React.memo(({
                     const seedDrop = ch.drops[0];
                     const thumbUri = seedDrop?.mediaUrl || seedDrop?.imageUrl;
                     const isTuned = tunedInLoomIds.includes(ch.id);
+                    const isNumericLookup =
+                      /^\d{2,}$/.test(trimmedQuery) &&
+                      Boolean(ch.numericId) &&
+                      ch.numericId.includes(trimmedQuery);
                     return (
-                      <View key={`ex-l-${ch.id}`} style={styles.exactRow}>
+                      <View
+                        key={`ex-l-${ch.id}`}
+                        testID={`discover-exact-loom-${ch.id}`}
+                        style={styles.exactRow}
+                      >
                         <Pressable
                           onPress={() => handleOpenLoomFromSearch(ch)}
                           style={styles.exactRowMain}
@@ -741,10 +749,25 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = React.memo(({
                               style={styles.exactLoomTitle}
                               highlightStyle={styles.exactHighlightText}
                             />
-                            <Text style={styles.exactStatsSub} numberOfLines={1}>
-                              by {ch.architectHandle} ·{' '}
-                              {formatCompactCount(ch.baseDropsCount)} drops
-                            </Text>
+                            <View style={styles.exactMetaSubRow}>
+                              <Text style={styles.exactStatsSub} numberOfLines={1}>
+                                by {ch.architectHandle} ·{' '}
+                                {formatCompactCount(ch.baseDropsCount)} drops
+                              </Text>
+                              {isNumericLookup && (
+                                <View
+                                  testID={`discover-search-id-${ch.id}`}
+                                  style={styles.exactNumericIdPill}
+                                >
+                                  <HighlightedText
+                                    text={ch.numericId}
+                                    query={trimmedQuery}
+                                    style={styles.exactNumericIdText}
+                                    highlightStyle={styles.exactNumericIdHighlight}
+                                  />
+                                </View>
+                              )}
+                            </View>
                           </View>
                         </Pressable>
 
@@ -1309,6 +1332,32 @@ const styles = StyleSheet.create({
     color: COLORS.zincMuted,
     marginTop: 2,
     fontVariant: ['tabular-nums'],
+    flexShrink: 1,
+  },
+  exactMetaSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 1,
+  },
+  exactNumericIdPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 1.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  exactNumericIdText: {
+    fontFamily: FONTS.medium,
+    fontSize: 11,
+    color: COLORS.zincMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  exactNumericIdHighlight: {
+    fontFamily: FONTS.bold,
+    color: COLORS.coralGlow,
   },
   zeroExactBanner: {
     marginHorizontal: 16,

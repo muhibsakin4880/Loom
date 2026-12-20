@@ -18,7 +18,6 @@ import {
   FlatList,
 } from 'react-native';
 import { useViewportDimensions } from '../utils/webLayout';
-import * as Clipboard from 'expo-clipboard';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -44,6 +43,7 @@ import {
 import { SignalWaveIcon } from '../components/icons/LoomIcons';
 import { resolveDropContent } from '../utils/dropContent';
 import { triggerLightHaptic, triggerSelectionHaptic } from '../utils/haptics';
+import { copyTextToClipboard } from '../utils/clipboard';
 import { getLoomLimitState } from '../utils/urgency';
 
 export interface ChannelFocusSignal {
@@ -90,6 +90,7 @@ interface HomeFeedScreenProps {
     drop: DropItem,
     snapshot: VideoPlaybackSnapshot,
   ) => void;
+  onShareChannel?: (channel: CtaChannel) => void;
   onShowToast: (toast: ToastPayload) => void;
 }
 
@@ -491,6 +492,7 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
   onOpenComments,
   onOpenOwnVideoMenu,
   onOpenFullscreenVideo,
+  onShareChannel,
   onShowToast,
 }) => {
   const { width: winWidth, height: winHeight } = useViewportDimensions();
@@ -1203,14 +1205,13 @@ export const HomeFeedScreen: React.FC<HomeFeedScreenProps> = React.memo(({
   const handleShareCta = useCallback(async () => {
     if (!activeChannel) return;
     triggerLightHaptic();
-    try {
-      await Clipboard.setStringAsync(`https://loom.social/cta/${activeChannel.id}`);
-    } catch {
-      // Clipboard fallback ignored cleanly in restricted environments
+    if (onShareChannel) {
+      onShareChannel(activeChannel);
+      return;
     }
-
-    onShowToast({ message: 'Loom CTA link copied — ready to share' });
-  }, [activeChannel, onShowToast]);
+    await copyTextToClipboard(`https://loom.app/${activeChannel.numericId}`);
+    onShowToast({ message: 'Loom link copied — ready to share' });
+  }, [activeChannel, onShareChannel, onShowToast]);
 
   // The primary CTA ALWAYS navigates into the Loom — even closed/full ones are
   // fully browseable read-only archives. `onRequestDrop` here is the App's
