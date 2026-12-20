@@ -21,6 +21,7 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import { formatCompactCount } from '../../utils/format';
 import { triggerLightHaptic } from '../../utils/haptics';
 import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
+import { LoomIdPill } from './LoomIdPill';
 import { CheckIcon, CloseIcon, CopyIcon, LinkIcon, ShareIcon } from '../icons/LoomIcons';
 
 interface ShareLoomSheetProps {
@@ -192,17 +193,16 @@ export const ShareLoomSheet: React.FC<ShareLoomSheetProps> = React.memo(
                 </View>
 
                 <View style={styles.cardsStack}>
-                  {/* Loom ID Row — raw 8-digit number + 1-tap Copy */}
+                  {/* LID Pill Row — [ LID | 21212564 ] + dedicated 1-tap Copy */}
                   <View testID="share-sheet-loom-id-row" style={styles.infoRow}>
                     <View style={styles.infoMetaCol}>
-                      <Text style={styles.infoLabel}>Loom ID</Text>
-                      <Text
-                        testID="share-sheet-loom-id-value"
-                        style={styles.idDigitsText}
-                        selectable
-                      >
-                        {channel.numericId}
-                      </Text>
+                      <LoomIdPill
+                        numericId={channel.numericId}
+                        size="md"
+                        onPress={handleCopyId}
+                        testID="share-sheet-loom-id-pill"
+                        valueTestID="share-sheet-loom-id-value"
+                      />
                     </View>
 
                     <Pressable
@@ -217,8 +217,8 @@ export const ShareLoomSheet: React.FC<ShareLoomSheetProps> = React.memo(
                       accessibilityRole="button"
                       accessibilityLabel={
                         isIdCopied
-                          ? 'Loom ID copied'
-                          : `Copy Loom ID ${channel.numericId}`
+                          ? 'Copied'
+                          : `Copy LID ${channel.numericId}`
                       }
                     >
                       {isIdCopied ? (
@@ -396,14 +396,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.medium,
     fontSize: 11.5,
     color: COLORS.zincMuted,
-  },
-  idDigitsText: {
-    fontFamily: FONTS.bold,
-    fontSize: 17,
-    lineHeight: 22,
-    letterSpacing: 0.9,
-    color: COLORS.white,
-    fontVariant: ['tabular-nums'],
   },
   linkValueRow: {
     flexDirection: 'row',

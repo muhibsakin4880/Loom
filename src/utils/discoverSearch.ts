@@ -1,6 +1,9 @@
 import { DiscoverCreatorItem } from '../data/creatorProfiles';
 import { CtaChannel } from '../types/loom';
-import { isEightDigitNumericId } from './loomId';
+import {
+  extractNumericLoomSearchQuery,
+  isEightDigitNumericId,
+} from './loomId';
 
 export interface DiscoverSearchResults {
   query: string;
@@ -113,24 +116,27 @@ export function findHighlightRange(
 function scoreExactLoom(
   channel: CtaChannel,
   cleanQuery: string,
-  rawTrimmedQuery: string,
+  numericLookupDigits: string | null,
   tokens: string[],
 ): number {
   const numericId = channel.numericId ?? '';
-  const isPureNumericInput = /^\d+$/.test(rawTrimmedQuery);
   const isExactNumericId =
-    isEightDigitNumericId(rawTrimmedQuery) && numericId === rawTrimmedQuery;
+    Boolean(numericLookupDigits) &&
+    isEightDigitNumericId(numericLookupDigits!) &&
+    numericId === numericLookupDigits;
 
   // Invite-Only Looms stay hidden from partial/casual matches and resolve
-  // ONLY on an exact full 8-digit numeric ID lookup.
+  // ONLY on an exact full 8-digit numeric ID lookup (supporting "21212564" or "LID 21212564").
   if ((channel.dropAccess ?? 'everyone') === 'selected') {
     return isExactNumericId ? 1200 : 0;
   }
 
   if (isExactNumericId) return 1200;
-  if (isPureNumericInput && rawTrimmedQuery.length >= 2 && numericId) {
-    if (numericId.startsWith(rawTrimmedQuery)) return 960;
-    if (rawTrimmedQuery.length >= 3 && numericId.includes(rawTrimmedQuery)) return 820;
+  if (numericLookupDigits && numericLookupDigits.length >= 2 && numericId) {
+    if (numericId.startsWith(numericLookupDigits)) return 960;
+    if (numericLookupDigits.length >= 3 && numericId.includes(numericLookupDigits)) {
+      return 820;
+    }
   }
 
   const titleLower = channel.title.toLowerCase();
@@ -290,6 +296,7 @@ export function searchDiscoverCatalogue(
 ): DiscoverSearchResults {
   const query = rawQuery.trim();
   const cleanQuery = query.toLowerCase().replace(/^@+/, '');
+  const numericLookupDigits = extractNumericLoomSearchQuery(query);
   const tokens = tokenize(cleanQuery);
 
   if (!cleanQuery) {
@@ -305,7 +312,7 @@ export function searchDiscoverCatalogue(
 
   const exactLoomScored: Array<{ item: CtaChannel; score: number }> = [];
   for (const ch of channels) {
-    const score = scoreExactLoom(ch, cleanQuery, query, tokens);
+    const score = scoreExactLoom(ch, cleanQuery, numericLookupDigits, tokens);
     if (score > 0) {
       exactLoomScored.push({ item: ch, score });
     }

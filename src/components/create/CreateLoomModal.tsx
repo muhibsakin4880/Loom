@@ -23,7 +23,10 @@ import {
   CTA_CATEGORIES,
   findSimilarLiveCtas,
 } from '../../utils/ctaMatcher';
-import { generateUniqueLoomId } from '../../utils/loomId';
+import {
+  generateUniqueLoomId,
+  isEightDigitNumericId,
+} from '../../utils/loomId';
 import {
   formatDropAccessPreviewTag,
   formatDropAccessSelectorLabel,
@@ -31,6 +34,7 @@ import {
 import { COLORS, FONTS } from '../../theme/tokens';
 import { DropAccessSheet } from '../common/DropAccessSheet';
 import { GlassSurface } from '../common/GlassSurface';
+import { LoomIdPill } from '../common/LoomIdPill';
 import { SmoothTransitionOverlay } from '../common/SmoothTransitionOverlay';
 import { UnifiedDropComposer } from '../drop/UnifiedDropComposer';
 import {
@@ -119,17 +123,25 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = React.memo(({
 
   const [isLaunching, setIsLaunching] = useState(false);
   const [sessionCounter, setSessionCounter] = useState(0);
+  const [draftNumericId, setDraftNumericId] = useState('');
 
   const titleInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const launchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const existingChannelsRef = useRef(existingChannels);
+  existingChannelsRef.current = existingChannels;
+  const wasOpenRef = useRef(false);
   const cachedUserRef = useRef<LoomUser | null>(null);
   if (propUser) cachedUserRef.current = propUser;
   const user = propUser ?? cachedUserRef.current;
 
-  // Reset wizard cleanly when opened freshly (pre-filling initialTitle if launched from empty search)
+  const isModalOpen = visible && propUser !== null;
+
+  // Generate draft LID once per modal open and lock through step navigation until closed/published
   useEffect(() => {
-    if (visible) {
+    if (isModalOpen && !wasOpenRef.current) {
+      wasOpenRef.current = true;
       setSessionCounter((c) => c + 1);
+      setDraftNumericId(generateUniqueLoomId(existingChannelsRef.current));
       setWizardStep(1);
       setTitleInput(initialTitle ? initialTitle.trim().toUpperCase().slice(0, 36) : '');
       setInstructionInput('');
@@ -142,8 +154,10 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = React.memo(({
       setIsAccessSheetOpen(false);
       setShowDiscardConfirm(false);
       setIsLaunching(false);
+    } else if (!isModalOpen) {
+      wasOpenRef.current = false;
     }
-  }, [defaultDropAccess, initialTitle, visible]);
+  }, [defaultDropAccess, initialTitle, isModalOpen]);
 
   useEffect(() => {
     return () => {
@@ -248,9 +262,18 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = React.memo(({
       1,
     );
 
+    const latestChannels = existingChannelsRef.current;
+    const usedIds = new Set(latestChannels.map((ch) => ch.numericId));
+    const committedNumericId =
+      draftNumericId &&
+      isEightDigitNumericId(draftNumericId) &&
+      !usedIds.has(draftNumericId)
+        ? draftNumericId
+        : generateUniqueLoomId(latestChannels);
+
     const newChannel: CtaChannel = {
       id: newChannelId,
-      numericId: generateUniqueLoomId(existingChannels),
+      numericId: committedNumericId,
       title: normalizedTitle,
       instruction: trimmedInstruction.length > 0 ? trimmedInstruction : undefined,
       category: selectedCategory,
@@ -297,7 +320,7 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = React.memo(({
         ? UsersIcon
         : LockIcon;
 
-  const topChromeHeight = Math.max(insets.top, 10) + 54;
+  const topChromeHeight = Math.max(insets.top, 10) + 88;
 
   return (
     <SmoothTransitionOverlay
@@ -799,37 +822,50 @@ export const CreateLoomModal: React.FC<CreateLoomModalProps> = React.memo(({
           ]}
           pointerEvents="box-none"
         >
-          <Pressable
-            onPress={() => {
-              if (isLaunching) return;
-              triggerLightHaptic();
-              handleAttemptClose();
-            }}
-            style={styles.headerLeftBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Close Create Loom"
-          >
-            <GlassSurface borderRadius={22} style={styles.headerCircleGlass}>
-              <CloseIcon size={18} color={COLORS.white} />
-            </GlassSurface>
-          </Pressable>
+          <View style={styles.headerTopRow} pointerEvents="box-none">
+            <Pressable
+              onPress={() => {
+                if (isLaunching) return;
+                triggerLightHaptic();
+                handleAttemptClose();
+              }}
+              style={styles.headerLeftBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Close Create Loom"
+            >
+              <GlassSurface borderRadius={22} style={styles.headerCircleGlass}>
+                <CloseIcon size={18} color={COLORS.white} />
+              </GlassSurface>
+            </Pressable>
 
-          <View style={styles.progressCenter} pointerEvents="none">
-            <Text style={styles.progressStepText} numberOfLines={1}>
-              Step 1 of 2 · Design CTA
-            </Text>
-            <View style={styles.progressSegments}>
-              <View style={[styles.progressSeg, styles.progressSegActive]} />
-              <View style={styles.progressSeg} />
+            <View style={styles.progressCenter} pointerEvents="none">
+              <Text style={styles.progressStepText} numberOfLines={1}>
+                Step 1 of 2 · Design CTA
+              </Text>
+              <View style={styles.progressSegments}>
+                <View style={[styles.progressSeg, styles.progressSegActive]} />
+                <View style={styles.progressSeg} />
+              </View>
             </View>
+
+            <GlassSurface borderRadius={999} style={styles.architectBadge}>
+              <View style={styles.architectDot} />
+              <Text style={styles.architectBadgeText} numberOfLines={1}>
+                Architect · {user.handle}
+              </Text>
+            </GlassSurface>
           </View>
 
-          <GlassSurface borderRadius={999} style={styles.architectBadge}>
-            <View style={styles.architectDot} />
-            <Text style={styles.architectBadgeText} numberOfLines={1}>
-              Architect · {user.handle}
-            </Text>
-          </GlassSurface>
+          {draftNumericId ? (
+            <View style={styles.headerLidRow} pointerEvents="box-none">
+              <LoomIdPill
+                numericId={draftNumericId}
+                size="sm"
+                testID="create-loom-step1-lid-pill"
+                valueTestID="create-loom-step1-lid-value"
+              />
+            </View>
+          ) : null}
         </View>
       )}
 
@@ -908,11 +944,22 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     paddingHorizontal: 14,
+    paddingBottom: 8,
+    backgroundColor: 'rgba(9, 9, 11, 0.94)',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
+    gap: 6,
+    zIndex: 40,
+  },
+  headerTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    zIndex: 40,
+  },
+  headerLidRow: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerLeftBtn: {
     width: 44,
